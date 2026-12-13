@@ -15,7 +15,7 @@ export default function App() {
   const [apiOnline, setApiOnline] = useState(false);
 
   useEffect(() => {
-    fetch('http://127.0.0.1:8002/api/health')
+    fetch('https://routevedas.onrender.com/api/health')
       .then((r) => setApiOnline(r.ok))
       .catch(() => setApiOnline(false));
   }, []);
@@ -43,7 +43,7 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(`http://127.0.0.1:8002/api/suggest?q=${encodeURIComponent(q)}`);
+      const res = await fetch(`https://routevedas.onrender.com/api/suggest?q=${encodeURIComponent(q)}`);
       const data = await res.json();
       setter(data.suggestions || []);
     } catch {
