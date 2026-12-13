@@ -1,6 +1,9 @@
 import { RoutePlanResponse } from '../types/route';
 
-const API_BASE = 'http://127.0.0.1:8002/api';
+const rawBase =
+  import.meta.env.VITE_API_URL || 'https://routevedas.onrender.com';
+export const API_ORIGIN = rawBase.replace(/\/+$/, '');
+export const API_BASE = `${API_ORIGIN}/api`;
 
 export interface PlanRequest {
   origin: string;
