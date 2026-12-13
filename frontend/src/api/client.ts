@@ -1,7 +1,9 @@
 import { RoutePlanResponse } from '../types/route';
 
-const rawBase =
-  import.meta.env.VITE_API_URL || 'https://routevedas.onrender.com';
+const envViteApiUrl = (
+  import.meta as unknown as { env?: Record<string, string | undefined> }
+).env?.VITE_API_URL;
+const rawBase = envViteApiUrl || 'https://routevedas.onrender.com';
 export const API_ORIGIN = rawBase.replace(/\/+$/, '');
 export const API_BASE = `${API_ORIGIN}/api`;
 
