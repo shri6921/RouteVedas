@@ -82,3 +82,33 @@ def test_nanded_to_pune_80pct():
     r = res["routes"][0]
     if r["is_feasible"]:
         assert r["arrival_battery_pct"] >= 15.0
+
+
+def test_route_labels_match_metrics():
+    geo = [[73.85, 18.52], [73.42, 18.75], [72.87, 19.07]]
+    routes = [
+        {"distance_km": 155.0, "duration_min": 150.0, "geometry": geo},
+        {"distance_km": 170.0, "duration_min": 200.0, "geometry": geo},
+        {"distance_km": 147.0, "duration_min": 160.0, "geometry": geo},
+    ]
+    res = optimize_routes(routes, battery_pct=90.0, battery_capacity_kwh=60.0, efficiency_km_per_kwh=6.0, min_reserve_pct=15.0, temperature_c=28.0)
+    rs = res["routes"]
+    fastest = next(r for r in rs if r["name"] == "Fastest Route")
+    efficient = next(r for r in rs if r["name"] == "Energy Efficient Route")
+    assert fastest["total_time_min"] == min(r["total_time_min"] for r in rs)
+    others = [r for r in rs if r is not fastest]
+    assert efficient["predicted_energy_kwh"] == min(r["predicted_energy_kwh"] for r in others)
+    assert len({r["name"] for r in rs}) == 3
+
+
+def test_station_queues_vary():
+    from app.services.stations import SIMULATED_STATIONS, _enrich_station
+    waits = {_enrich_station(s, i, 18, "normal")["predicted_wait_min"] for i, s in enumerate(SIMULATED_STATIONS)}
+    ports = {_enrich_station(s, i, 18, "normal")["available_ports"] for i, s in enumerate(SIMULATED_STATIONS)}
+    assert len(waits) > 1 and len(ports) > 1
+
+
+def test_empty_routes_handled_cleanly():
+    res = optimize_routes([], battery_pct=80.0, battery_capacity_kwh=60.0, efficiency_km_per_kwh=6.0, min_reserve_pct=15.0, temperature_c=28.0)
+    assert res["routes"] == []
+    assert res["recommended_route_id"] == ""

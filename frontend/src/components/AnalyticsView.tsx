@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { API_BASE } from '../api/client';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 
 interface ModelMetrics {
@@ -10,6 +11,7 @@ interface ModelMetrics {
     rf_rmse_kwh?: number;
     rf_r2?: number;
     baseline_mae_kwh: number;
+    physics_baseline_mae_kwh?: number;
     improvement_pct: number;
     feature_importances?: Record<string, number>;
   };
@@ -31,7 +33,7 @@ export default function AnalyticsView() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    fetch('http://127.0.0.1:8002/api/model-metrics')
+    fetch(`${API_BASE}/model-metrics`)
       .then((r) => {
         if (!r.ok) throw new Error('Failed to load model metrics');
         return r.json();
@@ -49,6 +51,7 @@ export default function AnalyticsView() {
 
   const eData = [
     { name: 'Baseline (Mean)', mae: metrics.energy_model.baseline_mae_kwh },
+    ...(metrics.energy_model.physics_baseline_mae_kwh !== undefined ? [{ name: 'Distance-only (d/6)', mae: metrics.energy_model.physics_baseline_mae_kwh }] : []),
     { name: 'RandomForest', mae: metrics.energy_model.rf_mae_kwh },
   ];
   const wData = [
@@ -70,6 +73,7 @@ export default function AnalyticsView() {
             <div className="p-2.5 rounded bg-slate-950 border border-slate-800"><span className="text-slate-400">RF MAE:</span> <b className="text-white">{metrics.energy_model.rf_mae_kwh} kWh</b></div>
             <div className="p-2.5 rounded bg-slate-950 border border-slate-800"><span className="text-slate-400">Baseline MAE:</span> <b className="text-slate-300">{metrics.energy_model.baseline_mae_kwh} kWh</b></div>
             <div className="p-2.5 rounded bg-slate-950 border border-slate-800"><span className="text-slate-400">RMSE:</span> <b className="text-sky-400">{metrics.energy_model.rf_rmse_kwh ?? '—'} kWh</b></div>
+            {metrics.energy_model.physics_baseline_mae_kwh !== undefined && (<div className="p-2.5 rounded bg-slate-950 border border-slate-800 col-span-2"><span className="text-slate-400">Distance-only baseline MAE:</span> <b className="text-amber-300">{metrics.energy_model.physics_baseline_mae_kwh} kWh</b> <span className="text-slate-500">(models trained on synthetic data; not a real-trip accuracy claim)</span></div>)}
             <div className="p-2.5 rounded bg-slate-950 border border-slate-800"><span className="text-slate-400">R² Score:</span> <b className="text-emerald-400">{metrics.energy_model.rf_r2 ?? '—'}</b></div>
           </div>
           <div className="h-44 w-full">

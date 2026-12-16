@@ -16,14 +16,25 @@ from app.db import get_feedback_count, save_feedback
 from app.ml.models import ml_service
 from app.schemas import RoutePlanRequest, RoutePlanResponse
 from app.services.optimizer import optimize_routes
-from app.services.routing import fetch_alternative_routes, fetch_live_temperature, fetch_live_traffic_density, geocode_place, suggest_places
+from app.services.routing import (
+    TOMTOM_API_KEY,
+    fetch_alternative_routes,
+    fetch_live_temperature,
+    fetch_route_live_traffic,
+    geocode_place,
+    suggest_places,
+)
+from app.services.stations import get_nearby_stations
 
-app = FastAPI(title="EV SmartRoute AI API", version="1.0.0")
+app = FastAPI(title="EV SmartRoute AI API", version="1.1.0")
+
+_raw_origins = os.getenv("CORS_ORIGINS", "*").strip()
+_cors_origins = ["*"] if _raw_origins == "*" else [o.strip() for o in _raw_origins.split(",") if o.strip()]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials=_cors_origins != ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -31,7 +42,19 @@ app.add_middleware(
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "feedback_logs": get_feedback_count()}
+    return {
+        "status": "ok",
+        "feedback_logs": get_feedback_count(),
+        "live_traffic_enabled": bool(TOMTOM_API_KEY),
+    }
+
+
+@app.get("/api/config")
+def client_config():
+    return {
+        "has_tomtom_key": bool(TOMTOM_API_KEY),
+        "tomtom_tile_key": TOMTOM_API_KEY or "",
+    }
 
 
 class TripFeedbackRequest(BaseModel):
@@ -99,6 +122,11 @@ async def suggest(q: str):
     return {"suggestions": await suggest_places(q)}
 
 
+@app.get("/api/stations/nearby")
+def nearby_stations(lat: float, lon: float, radius_km: float = 20.0):
+    return {"stations": get_nearby_stations(lat, lon, radius_km)}
+
+
 @app.post("/api/plan-route", response_model=RoutePlanResponse)
 async def plan_route(req: RoutePlanRequest):
     origin = await geocode_place(req.origin)
@@ -109,9 +137,10 @@ async def plan_route(req: RoutePlanRequest):
     if not destination:
         raise HTTPException(status_code=404, detail=f"Could not geocode destination: {req.destination}")
 
-    raw_routes, _ = await fetch_alternative_routes(origin["lat"], origin["lon"], destination["lat"], destination["lon"])
+    raw_routes, route_src = await fetch_alternative_routes(origin["lat"], origin["lon"], destination["lat"], destination["lon"])
     live_temp = await fetch_live_temperature(origin["lat"], origin["lon"])
-    live_traffic, _ = await fetch_live_traffic_density(origin["lat"], origin["lon"])
+    live_traffic, traffic_src = await fetch_route_live_traffic(origin["lat"], origin["lon"], destination["lat"], destination["lon"])
+    combined_traffic_src = route_src if "TomTom" in route_src else traffic_src
 
     result = optimize_routes(
         raw_routes=raw_routes,
@@ -120,10 +149,12 @@ async def plan_route(req: RoutePlanRequest):
         efficiency_km_per_kwh=req.efficiency_km_per_kwh,
         min_reserve_pct=req.min_reserve_pct,
         temperature_c=live_temp,
+        traffic_mode=req.traffic_mode,
         traffic_level=req.traffic_level,
         ac_on=req.ac_on,
         demo_scenario=req.demo_scenario or "normal",
         live_traffic_density=live_traffic,
+        traffic_source=combined_traffic_src,
         excluded_station_ids=req.excluded_station_ids,
     )
 

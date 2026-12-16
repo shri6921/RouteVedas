@@ -11,6 +11,7 @@ export default function RouteCards({ routes, selectedRouteId, onSelect }: RouteC
     <div className="grid md:grid-cols-3 gap-4">
       {routes.map((r) => {
         const isSelected = r.id === selectedRouteId;
+        const delay = r.traffic_delay_min ?? 0;
         return (
           <button
             key={r.id}
@@ -18,12 +19,17 @@ export default function RouteCards({ routes, selectedRouteId, onSelect }: RouteC
             onClick={() => onSelect(r.id)}
             className={`text-left p-4 rounded-xl border transition space-y-3 ${
               isSelected
-                ? 'bg-slate-900 border-emerald-500 ring-1 ring-emerald-500/40'
+                ? 'bg-slate-900 border-emerald-500 ring-1 ring-emerald-500/40 shadow-lg'
                 : 'bg-slate-900/70 border-slate-800 hover:border-slate-700'
             }`}
           >
             <div className="flex items-start justify-between gap-2">
-              <div className="font-semibold text-sm text-white">{r.name}</div>
+              <div>
+                <div className="font-semibold text-sm text-white">{r.name}</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  {delay > 0 ? `+${delay} min live traffic delay` : 'Smooth live traffic'}
+                </div>
+              </div>
               <div className="flex flex-wrap gap-1 justify-end">
                 {r.is_recommended && r.is_feasible && (
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500 text-slate-950">

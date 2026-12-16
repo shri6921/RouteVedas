@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Dict, Any
 import joblib
@@ -22,6 +23,21 @@ class EVRouteMLService:
         self.energy_model = RandomForestRegressor(n_estimators=60, random_state=42)
         self.wait_model = RandomForestRegressor(n_estimators=60, random_state=42)
         self.metrics: Dict[str, Any] = {}
+        self._load_or_train()
+
+    def _load_or_train(self) -> None:
+        save_dir = Path(__file__).parent / "saved"
+        e_path = save_dir / "energy_model.joblib"
+        w_path = save_dir / "wait_model.joblib"
+        m_path = save_dir / "metrics.json"
+        if e_path.exists() and w_path.exists() and m_path.exists():
+            try:
+                self.energy_model = joblib.load(e_path)
+                self.wait_model = joblib.load(w_path)
+                self.metrics = json.loads(m_path.read_text(encoding="utf-8"))
+                return
+            except Exception:
+                pass
         self._train_and_evaluate()
 
     def _train_and_evaluate(self) -> None:
@@ -91,6 +107,8 @@ class EVRouteMLService:
                 },
             },
         }
+        save_dir = Path(__file__).parent / "saved"
+        (save_dir / "metrics.json").write_text(json.dumps(self.metrics, indent=2), encoding="utf-8")
 
     def predict_energy_kwh(
         self,

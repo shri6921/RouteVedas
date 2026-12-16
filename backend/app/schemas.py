@@ -10,13 +10,21 @@ class RoutePlanRequest(BaseModel):
     efficiency_km_per_kwh: float = Field(6.0, gt=1.0, le=15.0)
     min_reserve_pct: float = Field(15.0, ge=5.0, le=50.0)
     temperature_c: float = Field(28.0, ge=-10.0, le=55.0)
-    traffic_level: str = Field(default="medium", description="Simulated traffic: low, medium, high")
+    traffic_mode: str = Field(default="live", description="Traffic mode: 'live' (real-time) or 'simulated'")
+    traffic_level: str = Field(default="medium", description="Used when traffic_mode='simulated': low, medium, high")
     ac_on: bool = Field(default=False, description="Whether cabin AC/heater load is active (+8% energy)")
     excluded_station_ids: List[str] = Field(default_factory=list, description="Station IDs marked unavailable for replanning")
     demo_scenario: Optional[str] = Field(
         default="normal",
         description="One of: normal, low_battery, heavy_traffic, busy_station",
     )
+
+
+class DirectionStepOut(BaseModel):
+    instruction: str
+    distance_km: float
+    duration_min: float
+    road_name: str = ""
 
 
 class ChargingStationOut(BaseModel):
@@ -42,7 +50,10 @@ class RouteOptionOut(BaseModel):
     name: str
     distance_km: float
     drive_time_min: float
+    base_drive_time_min: float = 0.0
+    traffic_delay_min: float = 0.0
     traffic_density: float
+    traffic_source: str = "Live Traffic"
     elevation_gain_m: float
     predicted_energy_kwh: float
     energy_added_kwh: float = 0.0
@@ -50,6 +61,8 @@ class RouteOptionOut(BaseModel):
     arrival_battery_pct: float
     is_feasible: bool
     charging_stops: List[ChargingStationOut]
+    nearby_stations: List[ChargingStationOut] = []
+    directions: List[DirectionStepOut] = []
     charging_time_min: float
     waiting_time_min: float
     total_time_min: float
@@ -65,5 +78,7 @@ class RoutePlanResponse(BaseModel):
     destination: dict
     available_range_km: float
     recommended_route_id: str
+    traffic_source: str = "Live Traffic"
+    live_temperature_c: float = 28.0
     explanation: List[str]
     routes: List[RouteOptionOut]

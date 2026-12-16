@@ -1,0 +1,37 @@
+{
+  "energy_model": {
+    "algorithm": "RandomForestRegressor",
+    "train_samples": 800,
+    "test_samples": 200,
+    "rf_mae_kwh": 1.753,
+    "rf_rmse_kwh": 2.26,
+    "rf_r2": 0.991,
+    "baseline_mae_kwh": 20.288,
+    "physics_baseline_mae_kwh": 9.262,
+    "improvement_pct": 91.4,
+    "feature_importances": {
+      "distance_km": 0.98,
+      "traffic_density": 0.011,
+      "avg_speed_kmh": 0.004,
+      "elevation_gain_m": 0.003,
+      "temperature_c": 0.002
+    }
+  },
+  "wait_time_model": {
+    "algorithm": "RandomForestRegressor",
+    "train_samples": 800,
+    "test_samples": 200,
+    "rf_mae_min": 1.528,
+    "rf_rmse_min": 2.782,
+    "rf_r2": 0.989,
+    "baseline_mae_min": 14.945,
+    "improvement_pct": 89.8,
+    "feature_importances": {
+      "queue_length": 0.891,
+      "avg_charging_duration_min": 0.069,
+      "available_ports": 0.03,
+      "historical_demand": 0.006,
+      "hour_of_day": 0.004
+    }
+  }
+}

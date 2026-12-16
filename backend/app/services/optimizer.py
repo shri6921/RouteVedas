@@ -25,7 +25,7 @@ def _simulate_legs(
     battery_pct: float,
     battery_capacity_kwh: float,
     min_reserve_pct: float,
-) -> tuple[bool, List[Dict[str, Any]], float, float, float, List[str]]:
+) -> tuple[bool, List[Dict[str, Any]], List[Dict[str, Any]], float, float, float, float, List[str]]:
     reserve_kwh = battery_capacity_kwh * (min_reserve_pct / 100.0)
     cur_kwh = battery_capacity_kwh * (battery_pct / 100.0)
     kwh_per_km = total_energy_kwh / max(total_km, 0.1)
@@ -47,7 +47,7 @@ def _simulate_legs(
         need_to_dest = rem_km * kwh_per_km
         if cur_kwh - need_to_dest >= reserve_kwh - 1e-6:
             cur_kwh -= need_to_dest
-            return True, stops, round(charge_min, 1), round(wait_min, 1), round(energy_added, 1), round((cur_kwh / battery_capacity_kwh) * 100.0, 1), warnings
+            return True, stops, with_km, round(charge_min, 1), round(wait_min, 1), round(energy_added, 1), round((cur_kwh / battery_capacity_kwh) * 100.0, 1), warnings
 
         max_leg_km = max(0.0, (cur_kwh - reserve_kwh) / kwh_per_km)
         reachable = [s for s in with_km if cur_km < s["route_km"] <= cur_km + max_leg_km]
@@ -59,7 +59,7 @@ def _simulate_legs(
             if nearest:
                 msg += f" Nearest charger: {nearest['name']} at {nearest['route_km']} km."
             warnings.append(msg)
-            return False, stops, round(charge_min, 1), round(wait_min, 1), round(energy_added, 1), round(max(0.0, ((cur_kwh - need_to_dest) / battery_capacity_kwh) * 100.0), 1), warnings
+            return False, stops, with_km, round(charge_min, 1), round(wait_min, 1), round(energy_added, 1), round(max(0.0, ((cur_kwh - need_to_dest) / battery_capacity_kwh) * 100.0), 1), warnings
 
         # Pick furthest reachable station to minimize stops
         chosen = max(reachable, key=lambda s: (s["route_km"], -s["predicted_wait_min"]))
@@ -73,7 +73,7 @@ def _simulate_legs(
         need_next = (next_target_km - chosen["route_km"]) * kwh_per_km + reserve_kwh
         target_kwh = battery_capacity_kwh if need_next > battery_capacity_kwh * 0.85 else battery_capacity_kwh * 0.85
         add_kwh = round(max(0.0, target_kwh - cur_kwh), 1)
-        c_min = round((add_kwh / (chosen["power_kw"] * 0.90)) * 60.0, 1)
+        c_min = round((add_kwh / (max(float(chosen.get("power_kw") or 50.0), 1.0) * 0.90)) * 60.0, 1)
         cur_kwh += add_kwh
         dep_pct = round((cur_kwh / battery_capacity_kwh) * 100.0, 1)
 
@@ -110,10 +110,12 @@ def optimize_routes(
     efficiency_km_per_kwh: float,
     min_reserve_pct: float,
     temperature_c: float,
+    traffic_mode: str = "live",
     traffic_level: str = "medium",
     ac_on: bool = False,
     demo_scenario: str = "normal",
     live_traffic_density: float | None = None,
+    traffic_source: str = "Live Traffic",
     excluded_station_ids: List[str] | None = None,
 ) -> Dict[str, Any]:
     starting_energy_kwh = battery_capacity_kwh * (battery_pct / 100.0)
@@ -121,26 +123,49 @@ def optimize_routes(
     usable_energy_kwh = max(starting_energy_kwh - reserve_energy_kwh, 0.0)
     available_range_km = round(usable_energy_kwh * efficiency_km_per_kwh, 1)
 
-    base_live = live_traffic_density if (live_traffic_density is not None and traffic_level == "medium" and demo_scenario == "normal") else None
-    t_offset = -0.18 if traffic_level == "low" else (0.25 if traffic_level == "high" or demo_scenario == "heavy_traffic" else 0.0)
+    use_live = traffic_mode == "live" and demo_scenario != "heavy_traffic"
+    base_live = live_traffic_density if (use_live and live_traffic_density is not None) else None
+    t_offset = 0.0
+    if not use_live:
+        t_offset = -0.18 if traffic_level == "low" else (0.25 if traffic_level == "high" or demo_scenario == "heavy_traffic" else 0.0)
+
     profiles = [
-        {"name": "Fastest Route", "traffic_density": round(min(0.98, max(0.05, (base_live if base_live is not None else 0.70) + t_offset)), 2), "elevation_gain_m": 420.0},
-        {"name": "Energy Efficient Route", "traffic_density": round(min(0.98, max(0.05, (base_live * 0.7 if base_live is not None else 0.25) + t_offset)), 2), "elevation_gain_m": 210.0},
-        {"name": "Balanced Route", "traffic_density": round(min(0.98, max(0.05, (base_live * 0.85 if base_live is not None else 0.45) + t_offset)), 2), "elevation_gain_m": 300.0},
+        {"name": "Fastest Route", "traffic_density": round(min(0.98, max(0.05, (base_live if base_live is not None else 0.55) + t_offset)), 2), "elevation_gain_m": 420.0},
+        {"name": "Energy Efficient Route", "traffic_density": round(min(0.98, max(0.05, (base_live * 0.78 if base_live is not None else 0.30) + t_offset)), 2), "elevation_gain_m": 210.0},
+        {"name": "Balanced Route", "traffic_density": round(min(0.98, max(0.05, (base_live * 0.90 if base_live is not None else 0.45) + t_offset)), 2), "elevation_gain_m": 300.0},
     ]
+
+    if not raw_routes:
+        return {
+            "available_range_km": available_range_km,
+            "recommended_route_id": "",
+            "traffic_source": traffic_source if use_live else f"Simulated ({traffic_level})",
+            "live_temperature_c": temperature_c,
+            "explanation": ["No routes were returned by the routing provider for this origin and destination."],
+            "routes": [],
+        }
 
     evaluated: List[Dict[str, Any]] = []
     for idx, route in enumerate(raw_routes[:3]):
         prof = profiles[idx]
         dist_km = route["distance_km"]
-        drive_min = round(route["duration_min"] * (1.0 + 0.35 * prof["traffic_density"]), 1)
+        base_min = round(route["duration_min"], 1)
+
+        if use_live and route.get("live_duration_min") is not None:
+            drive_min = round(route["live_duration_min"], 1)
+            delay_min = round(route.get("traffic_delay_min", max(0.0, drive_min - base_min)), 1)
+        else:
+            drive_min = round(base_min * (1.0 + 0.35 * prof["traffic_density"]), 1)
+            delay_min = round(max(0.0, drive_min - base_min), 1)
+
         avg_speed = round(dist_km / max(drive_min / 60.0, 0.1), 1)
+        elev_m = float(route.get("elevation_gain_m") or prof["elevation_gain_m"])
 
         energy_kwh = ml_service.predict_energy_kwh(
             distance_km=dist_km,
             avg_speed_kmh=avg_speed,
             traffic_density=prof["traffic_density"],
-            elevation_gain_m=prof["elevation_gain_m"],
+            elevation_gain_m=elev_m,
             temperature_c=temperature_c,
             efficiency_km_per_kwh=efficiency_km_per_kwh,
         )
@@ -150,7 +175,7 @@ def optimize_routes(
         stations = get_stations_along_route(route["geometry"], demo_scenario=demo_scenario)
         if excluded_station_ids:
             stations = [s for s in stations if s["id"] not in excluded_station_ids]
-        is_feasible, stops, charge_min, wait_min, energy_added_kwh, arrival_pct, warnings = _simulate_legs(
+        is_feasible, stops, nearby_with_km, charge_min, wait_min, energy_added_kwh, arrival_pct, warnings = _simulate_legs(
             total_km=dist_km,
             total_energy_kwh=energy_kwh,
             geometry=route["geometry"],
@@ -167,14 +192,19 @@ def optimize_routes(
                 "name": prof["name"],
                 "distance_km": dist_km,
                 "drive_time_min": drive_min,
+                "base_drive_time_min": base_min,
+                "traffic_delay_min": delay_min,
                 "traffic_density": prof["traffic_density"],
-                "elevation_gain_m": prof["elevation_gain_m"],
+                "traffic_source": traffic_source if use_live else f"Simulated ({traffic_level})",
+                "elevation_gain_m": elev_m,
                 "predicted_energy_kwh": energy_kwh,
                 "energy_added_kwh": energy_added_kwh,
                 "battery_used_pct": used_pct,
                 "arrival_battery_pct": arrival_pct,
                 "is_feasible": is_feasible,
                 "charging_stops": stops,
+                "nearby_stations": nearby_with_km[:20],
+                "directions": route.get("directions", []),
                 "charging_time_min": charge_min,
                 "waiting_time_min": wait_min,
                 "total_time_min": total_min,
@@ -186,11 +216,11 @@ def optimize_routes(
             }
         )
 
-    # Normalized multi-criteria scoring (prevents 0.0/100 on long-distance routes)
-    min_t = min(r["total_time_min"] for r in evaluated)
-    max_t = max(r["total_time_min"] for r in evaluated)
-    min_e = min(r["predicted_energy_kwh"] for r in evaluated)
-    max_e = max(r["predicted_energy_kwh"] for r in evaluated)
+    score_pool = [r for r in evaluated if r["is_feasible"]] or evaluated
+    min_t = min(r["total_time_min"] for r in score_pool)
+    max_t = max(r["total_time_min"] for r in score_pool)
+    min_e = min(r["predicted_energy_kwh"] for r in score_pool)
+    max_e = max(r["predicted_energy_kwh"] for r in score_pool)
 
     for r in evaluated:
         if not r["is_feasible"]:
@@ -200,6 +230,22 @@ def optimize_routes(
         e_norm = 1.0 - ((r["predicted_energy_kwh"] - min_e) / max(max_e - min_e, 1.0))
         stop_bonus = 1.0 if len(r["charging_stops"]) == 0 else 0.75
         r["optimization_score"] = round(55.0 + 40.0 * (0.45 * t_norm + 0.40 * e_norm + 0.15 * stop_bonus), 1)
+
+    # Label routes by what they actually achieve (not by their position in the list)
+    feasible_set = [r for r in evaluated if r["is_feasible"]] or evaluated
+    fastest = min(feasible_set, key=lambda r: r["total_time_min"])
+    fastest["name"] = "Fastest Route"
+    rest = [r for r in feasible_set if r is not fastest]
+    if rest:
+        efficient = min(rest, key=lambda r: r["predicted_energy_kwh"])
+        efficient["name"] = "Energy Efficient Route"
+        for r in rest:
+            if r is not efficient:
+                r["name"] = "Balanced Route"
+    taken = {r["id"] for r in feasible_set}
+    for r in evaluated:
+        if r["id"] not in taken:
+            r["name"] = f"Alternative Route {r['id'].split('-')[-1]}"
 
     best = max(evaluated, key=lambda r: (r["is_feasible"], r["optimization_score"]))
     if best["is_feasible"]:
@@ -212,16 +258,16 @@ def optimize_routes(
         ]
     else:
         explanation = [
-            f"Selected '{best['name']}' (Optimization Score: {best['optimization_score']}/100) because it is battery-feasible and achieves the best balance of time and energy.",
+            f"Selected '{best['name']}' (Score: {best['optimization_score']}/100) — best balance of live ETA and battery efficiency.",
             f"ML-predicted energy: {best['predicted_energy_kwh']} kWh ({best['battery_used_pct']}%), arriving with {best['arrival_battery_pct']}% SOC.",
-            f"Simulated traffic ({traffic_level}) set route traffic density to {best['traffic_density']} and total trip time to {best['total_time_min']} min.",
+            f"Traffic ({best['traffic_source']}): density {best['traffic_density']}, +{best['traffic_delay_min']} min delay, total trip {best['total_time_min']} min.",
         ]
         if best["charging_stops"]:
             explanation.append(
                 f"Charging required: added {best['energy_added_kwh']} kWh across {len(best['charging_stops'])} stop(s) (+{best['charging_time_min']} min charge, +{best['waiting_time_min']} min predicted wait)."
             )
         else:
-            explanation.append("No charging stop required—completes trip within your minimum battery reserve.")
+            explanation.append(f"No charging stop required ({len(best['nearby_stations'])} stations visible along corridor).")
 
         others = [r for r in evaluated if r["id"] != best["id"]]
         if others:
@@ -233,6 +279,8 @@ def optimize_routes(
     return {
         "available_range_km": available_range_km,
         "recommended_route_id": best["id"],
+        "traffic_source": traffic_source if use_live else f"Simulated ({traffic_level})",
+        "live_temperature_c": temperature_c,
         "explanation": explanation,
         "routes": evaluated,
     }
