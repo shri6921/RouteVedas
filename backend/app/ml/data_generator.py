@@ -2,32 +2,35 @@ import numpy as np
 import pandas as pd
 
 
-def generate_energy_dataset(n_samples: int = 1000, seed: int = 42) -> pd.DataFrame:
+def generate_energy_dataset(n_samples: int = 1200, seed: int = 42) -> pd.DataFrame:
     """
-    Generate synthetic EV energy consumption data.
-    Features: distance_km, avg_speed_kmh, traffic_density (0-1),
-              elevation_gain_m, temperature_c
-    Target: energy_kwh
+    Generate synthetic EV energy consumption rate (kWh/km) data.
+    Features: avg_speed_kmh, traffic_density (0-1), elevation_per_km (m/km),
+              temperature_c, cabin_ac_load (0 or 1)
+    Target: energy_rate_kwh_per_km
     """
     rng = np.random.default_rng(seed)
-    distance_km = rng.uniform(10.0, 400.0, n_samples)
+    distance_km = rng.uniform(15.0, 380.0, n_samples)
     avg_speed_kmh = rng.uniform(25.0, 105.0, n_samples)
     traffic_density = rng.uniform(0.05, 0.95, n_samples)
     elevation_gain_m = rng.uniform(0.0, 1200.0, n_samples)
+    elevation_per_km = np.clip(elevation_gain_m / distance_km, 0.0, 25.0)
     temperature_c = rng.uniform(5.0, 45.0, n_samples)
+    cabin_ac_load = rng.integers(0, 2, n_samples)
 
-    # Physics-inspired energy model (base ~0.165 kWh/km)
-    base_kwh = distance_km * 0.165
-    speed_factor = 1.0 + 0.0025 * np.maximum(avg_speed_kmh - 65.0, 0.0)
-    traffic_factor = 1.0 + 0.22 * traffic_density
-    elevation_kwh = elevation_gain_m * 0.0045
-    temp_penalty = 1.0 + 0.006 * np.abs(temperature_c - 22.0)
+    # Physics-inspired energy rate (base ~0.160 kWh/km)
+    base_rate = 0.160
+    speed_penalty = 0.00055 * np.maximum(avg_speed_kmh - 60.0, 0.0)
+    traffic_penalty = 0.038 * traffic_density
+    elevation_penalty = 0.0042 * elevation_per_km
+    temp_penalty = 0.0012 * np.abs(temperature_c - 22.0)
+    ac_penalty = 0.014 * cabin_ac_load
 
-    noise = rng.normal(0.0, 0.6, n_samples)
-    energy_kwh = np.clip(
-        base_kwh * speed_factor * traffic_factor * temp_penalty + elevation_kwh + noise,
-        1.0,
-        None,
+    noise = rng.normal(0.0, 0.004, n_samples)
+    energy_rate = np.clip(
+        base_rate + speed_penalty + traffic_penalty + elevation_penalty + temp_penalty + ac_penalty + noise,
+        0.11,
+        0.38,
     )
 
     return pd.DataFrame(
@@ -35,54 +38,65 @@ def generate_energy_dataset(n_samples: int = 1000, seed: int = 42) -> pd.DataFra
             "distance_km": np.round(distance_km, 2),
             "avg_speed_kmh": np.round(avg_speed_kmh, 1),
             "traffic_density": np.round(traffic_density, 3),
-            "elevation_gain_m": np.round(elevation_gain_m, 1),
+            "elevation_per_km": np.round(elevation_per_km, 2),
             "temperature_c": np.round(temperature_c, 1),
-            "energy_kwh": np.round(energy_kwh, 2),
+            "cabin_ac_load": cabin_ac_load,
+            "energy_rate_kwh_per_km": np.round(energy_rate, 4),
+            "energy_kwh": np.round(energy_rate * distance_km, 2),
         }
     )
 
 
-def generate_wait_time_dataset(n_samples: int = 1000, seed: int = 99) -> pd.DataFrame:
+def generate_wait_time_dataset(n_samples: int = 1200, seed: int = 99) -> pd.DataFrame:
     """
-    Generate synthetic charging station waiting time data.
-    Features: queue_length, available_ports, hour_of_day,
-              historical_demand (0-1), avg_charging_duration_min
+    Generate synthetic charging station waiting time data without raw queue_length leakage.
+    Features: available_ports, avg_charging_duration_min, historical_demand (0-1),
+              hour_of_day, nearby_traffic_density (0-1), station_power_kw
     Target: wait_time_min
     """
     rng = np.random.default_rng(seed)
     available_ports = rng.integers(0, 6, n_samples)
-    queue_length = np.where(
-        available_ports > 0,
-        rng.integers(0, 2, n_samples),
-        rng.integers(1, 7, n_samples),
-    )
+    avg_charging_duration_min = rng.uniform(18.0, 52.0, n_samples)
+    historical_demand = rng.uniform(0.10, 0.95, n_samples)
     hour_of_day = rng.integers(0, 24, n_samples)
-    historical_demand = rng.uniform(0.1, 0.95, n_samples)
-    avg_charging_duration_min = rng.uniform(18.0, 55.0, n_samples)
+    nearby_traffic_density = rng.uniform(0.10, 0.95, n_samples)
+    station_power_kw = rng.choice([50.0, 60.0, 120.0, 150.0], size=n_samples)
 
     peak_hour = ((hour_of_day >= 8) & (hour_of_day <= 11)) | ((hour_of_day >= 17) & (hour_of_day <= 21))
-    peak_penalty = np.where(peak_hour, 5.0, 0.0)
+    peak_factor = np.where(peak_hour, 6.5, 0.0)
+    power_relief = np.where(station_power_kw >= 120.0, -2.5, 1.5)
 
-    wait_time_min = np.where(
+    base_wait = np.where(
         available_ports > 0,
-        np.clip(queue_length * 3.0 + historical_demand * 4.0 + rng.normal(0, 1.0, n_samples), 0.0, 12.0),
         np.clip(
-            queue_length * (avg_charging_duration_min * 0.45)
-            + historical_demand * 8.0
-            + peak_penalty
-            + rng.normal(0, 2.5, n_samples),
-            5.0,
-            120.0,
+            historical_demand * 5.5
+            + nearby_traffic_density * 3.0
+            + (peak_factor * 0.25)
+            - available_ports * 0.6
+            + rng.normal(0, 0.9, n_samples),
+            0.0,
+            12.0,
+        ),
+        np.clip(
+            (avg_charging_duration_min * 0.55)
+            + (historical_demand * 18.0)
+            + (nearby_traffic_density * 9.0)
+            + peak_factor
+            + power_relief
+            + rng.normal(0, 2.2, n_samples),
+            6.0,
+            75.0,
         ),
     )
 
     return pd.DataFrame(
         {
-            "queue_length": queue_length,
             "available_ports": available_ports,
-            "hour_of_day": hour_of_day,
-            "historical_demand": np.round(historical_demand, 3),
             "avg_charging_duration_min": np.round(avg_charging_duration_min, 1),
-            "wait_time_min": np.round(wait_time_min, 1),
+            "historical_demand": np.round(historical_demand, 3),
+            "hour_of_day": hour_of_day,
+            "nearby_traffic_density": np.round(nearby_traffic_density, 3),
+            "station_power_kw": station_power_kw,
+            "wait_time_min": np.round(base_wait, 1),
         }
     )

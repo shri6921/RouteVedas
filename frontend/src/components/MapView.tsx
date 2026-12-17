@@ -22,8 +22,17 @@ function makeBadgeIcon(bg: string, border: string, label: string, size = 28) {
 
 const originIcon = makeBadgeIcon('#10b981', '#ecfdf5', 'A', 28);
 const destIcon = makeBadgeIcon('#f43f5e', '#fff1f2', 'B', 28);
-const nearbyChargerIcon = makeBadgeIcon('#0f766e', '#5eead4', '⚡', 24);
 const stopChargerIcon = (idx: number) => makeBadgeIcon('#f59e0b', '#fef3c7', `⚡${idx + 1}`, 30);
+
+function getChargerStatusIcon(s: ChargingStation) {
+  if (s.available_ports === 0 || s.queue_length > 0) {
+    return makeBadgeIcon('#e11d48', '#ffe4e6', '⚡', 24); // Red: Full / Queue
+  }
+  if (s.available_ports <= 1 || s.predicted_wait_min >= 5) {
+    return makeBadgeIcon('#d97706', '#fef3c7', '⚡', 24); // Amber: Moderate / Busy
+  }
+  return makeBadgeIcon('#059669', '#d1fae5', '⚡', 24); // Green: Available / Low wait
+}
 
 function FitBounds({
   plan,
@@ -125,20 +134,22 @@ export default function MapView({
   return (
     <div className="space-y-2">
       <div className={`relative ${heightClass} w-full rounded-2xl overflow-hidden border border-slate-800 shadow-2xl`}>
-        {/* Floating Map Controls (Google Maps Style) */}
-        <div className="absolute top-3 right-3 z-[1000] flex flex-wrap items-center gap-1.5">
+        {/* Floating Map Controls */}
+        <div className="absolute top-3 left-14 right-3 z-[1000] flex flex-wrap justify-end items-center gap-1.5">
           <button
             type="button"
             onClick={() => setShowTrafficLayer((v) => !v)}
             className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold backdrop-blur-md border shadow transition ${
               showTrafficLayer
-                ? 'bg-emerald-500/90 text-slate-950 border-emerald-400'
+                ? activeRoute?.traffic_status === 'live'
+                  ? 'bg-emerald-500/90 text-slate-950 border-emerald-400'
+                  : 'bg-amber-500/90 text-slate-950 border-amber-400'
                 : 'bg-slate-900/85 text-slate-200 border-slate-700 hover:bg-slate-800'
             }`}
-            title="Toggle Live Traffic Overlay"
+            title="Toggle Traffic Overlay"
           >
             <Activity className="w-3.5 h-3.5" />
-            <span>Live Traffic</span>
+            <span>{activeRoute?.traffic_status === 'live' ? 'Live traffic' : 'Estimated traffic'}</span>
           </button>
 
           {plan && (
@@ -172,14 +183,14 @@ export default function MapView({
           </button>
 
           <div className="flex items-center rounded-lg bg-slate-900/85 backdrop-blur-md border border-slate-700 p-0.5 shadow">
-            <Layers className="w-3.5 h-3.5 text-slate-400 mx-1.5" />
+            <Layers className="w-3.5 h-3.5 text-slate-300 mx-1.5" />
             {(['street', 'dark', 'satellite'] as MapStyle[]).map((st) => (
               <button
                 key={st}
                 type="button"
                 onClick={() => setMapStyle(st)}
                 className={`px-2 py-1 rounded text-[11px] font-medium transition ${
-                  mapStyle === st ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                  mapStyle === st ? 'bg-slate-700 text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 {TILE_URLS[st].label}
@@ -205,8 +216,8 @@ export default function MapView({
             <span className={`px-2 py-0.5 rounded-md border font-semibold ${trafficBadge.cls}`}>
               {trafficBadge.label}
             </span>
-            <span className="text-slate-300">
-              +{activeRoute.traffic_delay_min ?? 0} min delay · {activeRoute.traffic_source || 'Live Traffic'}
+            <span className="text-slate-200">
+              +{activeRoute.traffic_delay_min ?? 0} min delay · {activeRoute.traffic_status === 'live' ? 'Live traffic' : 'Estimated traffic'}
             </span>
           </div>
         )}
@@ -214,7 +225,6 @@ export default function MapView({
         <MapContainer center={center} zoom={9} style={{ height: '100%', width: '100%' }}>
           <TileLayer attribution={TILE_URLS[mapStyle].attribution} url={TILE_URLS[mapStyle].url} />
 
-          {/* Real-time TomTom Traffic Flow Overlay when TOMTOM_API_KEY is configured */}
           {showTrafficLayer && tomtomTileKey && (
             <TileLayer
               url={`https://api.tomtom.com/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.png?key=${tomtomTileKey}`}
@@ -287,7 +297,7 @@ export default function MapView({
           {activeRoute?.charging_stops.map((s, idx) => (
             <Marker key={s.id} position={[s.lat, s.lon]} icon={stopChargerIcon(idx)}>
               <Popup>
-                <div className="space-y-1 text-xs min-w-[180px]">
+                <div className="space-y-1 text-xs min-w-[190px]">
                   <div className="font-bold text-amber-700">⚡ Recommended Stop #{idx + 1}</div>
                   <div className="font-semibold text-slate-900">{s.name}</div>
                   <div>Power: <strong>{s.power_kw} kW</strong> · Ports: {s.available_ports}/{s.total_ports}</div>
@@ -314,16 +324,18 @@ export default function MapView({
             </Marker>
           ))}
 
-          {/* All Other Visible EV Charging Stations */}
+          {/* Status-Coded Visible EV Charging Stations */}
           {showAllChargers &&
             extraChargers.map((s) => (
-              <Marker key={s.id} position={[s.lat, s.lon]} icon={nearbyChargerIcon}>
+              <Marker key={s.id} position={[s.lat, s.lon]} icon={getChargerStatusIcon(s)}>
                 <Popup>
-                  <div className="space-y-1 text-xs min-w-[180px]">
-                    <div className="font-bold text-teal-700">⚡ EV Charging Station</div>
+                  <div className="space-y-1 text-xs min-w-[195px]">
+                    <div className="font-bold text-emerald-700">
+                      ⚡ {s.available_ports === 0 ? 'Busy / Queue' : s.predicted_wait_min >= 5 ? 'Moderate Load' : 'Available Hub'}
+                    </div>
                     <div className="font-semibold text-slate-900">{s.name}</div>
                     <div>Power: <strong>{s.power_kw} kW</strong> · Ports: {s.available_ports}/{s.total_ports}</div>
-                    <div>Est. Wait: <strong>{s.predicted_wait_min} min</strong> {s.route_km ? `· @ ${s.route_km} km` : ''}</div>
+                    <div>ML Wait: <strong>{s.predicted_wait_min} min</strong> {s.route_km ? `· @ ${s.route_km} km` : ''}</div>
                     <div className="flex gap-1 mt-1">
                       {onUseStationAsDest && (
                         <button
@@ -331,7 +343,7 @@ export default function MapView({
                           onClick={() => onUseStationAsDest(s)}
                           className="flex-1 py-1 px-2 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-500"
                         >
-                          Route Here
+                          Use This Stop
                         </button>
                       )}
                       <a
@@ -350,16 +362,18 @@ export default function MapView({
         </MapContainer>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-400 px-1">
-        <div className="flex flex-wrap gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-300 px-1">
+        <div className="flex flex-wrap gap-3.5">
           <span><span className="inline-block w-3 h-1.5 rounded bg-emerald-500 mr-1.5 align-middle" />Smooth / Recommended</span>
           <span><span className="inline-block w-3 h-1.5 rounded bg-amber-400 mr-1.5 align-middle" />Moderate Traffic</span>
           <span><span className="inline-block w-3 h-1.5 rounded bg-rose-500 mr-1.5 align-middle" />Heavy Traffic</span>
           <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-amber-500 mr-1 align-middle" />Planned Stop</span>
-          <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-teal-600 mr-1 align-middle" />EV Charger</span>
+          <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-600 mr-1 align-middle" />Available</span>
+          <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-amber-600 mr-1 align-middle" />Moderate</span>
+          <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-rose-600 mr-1 align-middle" />Full / Queue</span>
         </div>
         {!tomtomTileKey && (
-          <span className="text-slate-500">Tip: Add TOMTOM_API_KEY in backend/.env for street-level live traffic tiles</span>
+          <span className="text-slate-400">Congestion overlay reflects live TomTom data when connected, otherwise estimated time-of-day traffic</span>
         )}
       </div>
     </div>

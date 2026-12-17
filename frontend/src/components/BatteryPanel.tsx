@@ -64,17 +64,21 @@ export default function BatteryPanel({ route, batteryPct, capacityKwh, reservePc
       <div className="h-40 w-full pt-2">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart
-            data={[
-              { km: 0, soc: batteryPct },
-              ...route.charging_stops.flatMap((s, i) => {
-                const stopKm = Math.round(s.route_km ?? (route.distance_km / (route.charging_stops.length + 1)) * (i + 1));
-                return [
-                  { km: stopKm, soc: s.arrival_pct ?? batteryPct },
-                  { km: stopKm + 1, soc: s.departure_pct ?? 85 },
-                ];
-              }),
-              { km: Math.round(route.distance_km), soc: route.arrival_battery_pct },
-            ]}
+            data={
+              route.soc_profile && route.soc_profile.length > 2
+                ? route.soc_profile
+                : [
+                    { km: 0, soc: batteryPct },
+                    ...route.charging_stops.flatMap((s, i) => {
+                      const stopKm = Math.round(s.route_km ?? (route.distance_km / (route.charging_stops.length + 1)) * (i + 1));
+                      return [
+                        { km: stopKm, soc: s.arrival_pct ?? batteryPct },
+                        { km: stopKm + 1, soc: s.departure_pct ?? 85 },
+                      ];
+                    }),
+                    { km: Math.round(route.distance_km), soc: route.arrival_battery_pct },
+                  ]
+            }
           >
             <XAxis dataKey="km" stroke="#94a3b8" fontSize={10} unit=" km" />
             <YAxis domain={[0, 100]} stroke="#94a3b8" fontSize={10} unit="%" />

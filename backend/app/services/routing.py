@@ -336,7 +336,7 @@ async def fetch_live_traffic_density(lat: float, lon: float) -> Tuple[Optional[f
 
     hr = datetime.now().hour
     is_peak = (8 <= hr <= 11) or (17 <= hr <= 21)
-    return (0.68 if is_peak else 0.32), "Live Time-of-Day Congestion Model (Add TOMTOM_API_KEY for road sensors)"
+    return (0.68 if is_peak else 0.32), "Estimated traffic"
 
 
 async def fetch_route_live_traffic(

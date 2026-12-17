@@ -1,37 +1,39 @@
 {
+  "model_version": "v14",
   "energy_model": {
-    "algorithm": "RandomForestRegressor",
-    "train_samples": 800,
-    "test_samples": 200,
-    "rf_mae_kwh": 1.753,
-    "rf_rmse_kwh": 2.26,
-    "rf_r2": 0.991,
-    "baseline_mae_kwh": 20.288,
-    "physics_baseline_mae_kwh": 9.262,
-    "improvement_pct": 91.4,
+    "algorithm": "RandomForestRegressor (kWh/km Rate)",
+    "train_samples": 960,
+    "test_samples": 240,
+    "rf_mae_kwh": 0.953,
+    "rf_rmse_kwh": 1.259,
+    "rf_r2": 0.944,
+    "baseline_mae_kwh": 18.333,
+    "physics_baseline_mae_kwh": 10.301,
+    "improvement_pct": 90.7,
     "feature_importances": {
-      "distance_km": 0.98,
-      "traffic_density": 0.011,
-      "avg_speed_kmh": 0.004,
-      "elevation_gain_m": 0.003,
-      "temperature_c": 0.002
+      "elevation_per_km": 0.695,
+      "traffic_density": 0.129,
+      "avg_speed_kmh": 0.091,
+      "temperature_c": 0.051,
+      "cabin_ac_load": 0.034
     }
   },
   "wait_time_model": {
-    "algorithm": "RandomForestRegressor",
-    "train_samples": 800,
-    "test_samples": 200,
-    "rf_mae_min": 1.528,
-    "rf_rmse_min": 2.782,
-    "rf_r2": 0.989,
-    "baseline_mae_min": 14.945,
-    "improvement_pct": 89.8,
+    "algorithm": "RandomForestRegressor (OCPP-Ready Telemetry)",
+    "train_samples": 960,
+    "test_samples": 240,
+    "rf_mae_min": 1.504,
+    "rf_rmse_min": 2.269,
+    "rf_r2": 0.968,
+    "baseline_mae_min": 8.141,
+    "improvement_pct": 81.5,
     "feature_importances": {
-      "queue_length": 0.891,
-      "avg_charging_duration_min": 0.069,
-      "available_ports": 0.03,
-      "historical_demand": 0.006,
-      "hour_of_day": 0.004
+      "available_ports": 0.908,
+      "avg_charging_duration_min": 0.037,
+      "historical_demand": 0.032,
+      "nearby_traffic_density": 0.014,
+      "hour_of_day": 0.006,
+      "station_power_kw": 0.003
     }
   }
 }

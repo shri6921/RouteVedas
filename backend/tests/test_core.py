@@ -6,8 +6,8 @@ from app.services.optimizer import optimize_routes
 def test_data_generators():
     e_df = generate_energy_dataset(200)
     w_df = generate_wait_time_dataset(200)
-    assert e_df.shape == (200, 6)
-    assert w_df.shape == (200, 6)
+    assert e_df.shape == (200, 8)
+    assert w_df.shape == (200, 7)
     assert e_df.isna().sum().sum() == 0
     assert w_df.isna().sum().sum() == 0
 
@@ -93,12 +93,10 @@ def test_route_labels_match_metrics():
     ]
     res = optimize_routes(routes, battery_pct=90.0, battery_capacity_kwh=60.0, efficiency_km_per_kwh=6.0, min_reserve_pct=15.0, temperature_c=28.0)
     rs = res["routes"]
-    fastest = next(r for r in rs if r["name"] == "Fastest Route")
-    efficient = next(r for r in rs if r["name"] == "Energy Efficient Route")
+    fastest = next(r for r in rs if "Fastest" in r["labels"])
+    efficient = next(r for r in rs if "Energy Efficient" in r["labels"])
     assert fastest["total_time_min"] == min(r["total_time_min"] for r in rs)
-    others = [r for r in rs if r is not fastest]
-    assert efficient["predicted_energy_kwh"] == min(r["predicted_energy_kwh"] for r in others)
-    assert len({r["name"] for r in rs}) == 3
+    assert efficient["predicted_energy_kwh"] == min(r["predicted_energy_kwh"] for r in rs)
 
 
 def test_station_queues_vary():
@@ -112,3 +110,50 @@ def test_empty_routes_handled_cleanly():
     res = optimize_routes([], battery_pct=80.0, battery_capacity_kwh=60.0, efficiency_km_per_kwh=6.0, min_reserve_pct=15.0, temperature_c=28.0)
     assert res["routes"] == []
     assert res["recommended_route_id"] == ""
+
+
+def test_direct_trip_multi_label_and_soc_profile():
+    geo = [[73.85, 18.52], [73.42, 18.75], [72.87, 19.07]]
+    routes = [
+        {"distance_km": 150.0, "duration_min": 140.0, "geometry": geo},
+        {"distance_km": 165.0, "duration_min": 170.0, "geometry": geo},
+        {"distance_km": 155.0, "duration_min": 150.0, "geometry": geo},
+    ]
+    res = optimize_routes(routes, battery_pct=90.0, battery_capacity_kwh=60.0, efficiency_km_per_kwh=6.0, min_reserve_pct=15.0, temperature_c=28.0)
+    assert len(res["routes"]) == 3
+    best = next(r for r in res["routes"] if r["is_recommended"])
+    assert best["is_feasible"] is True
+    assert len(best["charging_stops"]) == 0
+    assert len(best["soc_profile"]) >= 12
+    # Route 1 is fastest AND lowest energy -> should hold multiple labels
+    fastest = min(res["routes"], key=lambda r: r["total_time_min"])
+    efficient = min(res["routes"], key=lambda r: r["predicted_energy_kwh"])
+    assert "Fastest" in fastest["labels"]
+    assert "Energy Efficient" in efficient["labels"]
+
+
+def test_one_stop_trip_includes_wait_and_selection_reason():
+    geo = [[73.85, 18.52], [73.42, 18.75], [72.87, 19.07]]
+    routes = [{"distance_km": 150.0, "duration_min": 140.0, "geometry": geo}]
+    res = optimize_routes(routes, battery_pct=42.0, battery_capacity_kwh=60.0, efficiency_km_per_kwh=6.0, min_reserve_pct=15.0, temperature_c=28.0)
+    r = res["routes"][0]
+    assert r["is_feasible"] is True
+    assert len(r["charging_stops"]) >= 1
+    assert r["total_time_min"] == round(r["drive_time_min"] + r["charging_time_min"] + r["waiting_time_min"], 1)
+    assert "Lowest total stop time" in r["charging_stops"][0]["selection_reason"]
+
+
+def test_busy_charger_increases_wait_time():
+    geo = [[73.85, 18.52], [73.42, 18.75], [72.87, 19.07]]
+    routes = [{"distance_km": 150.0, "duration_min": 140.0, "geometry": geo}]
+    normal = optimize_routes(routes, battery_pct=42.0, battery_capacity_kwh=60.0, efficiency_km_per_kwh=6.0, min_reserve_pct=15.0, temperature_c=28.0, demo_scenario="normal")
+    busy = optimize_routes(routes, battery_pct=42.0, battery_capacity_kwh=60.0, efficiency_km_per_kwh=6.0, min_reserve_pct=15.0, temperature_c=28.0, demo_scenario="busy_station")
+    assert busy["routes"][0]["waiting_time_min"] > normal["routes"][0]["waiting_time_min"]
+
+
+def test_impossible_trip_returns_not_feasible_with_reason():
+    remote_routes = [{"distance_km": 400.0, "duration_min": 360.0, "geometry": [[0.0, 0.0], [1.0, 1.0]]}]
+    res = optimize_routes(remote_routes, battery_pct=15.0, battery_capacity_kwh=40.0, efficiency_km_per_kwh=6.0, min_reserve_pct=15.0, temperature_c=28.0)
+    r = res["routes"][0]
+    assert r["is_feasible"] is False
+    assert "Not feasible" in r["warnings"][0]

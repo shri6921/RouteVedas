@@ -20,6 +20,7 @@ html.light-theme .bg-slate-900,
 html.light-theme .bg-slate-900\/95,
 html.light-theme .bg-slate-900\/60,
 html.light-theme .bg-slate-900\/70,
+html.light-theme .bg-slate-900\/75,
 html.light-theme .bg-slate-900\/85 {
   background-color: #ffffff !important;
 }
@@ -57,15 +58,22 @@ html.light-theme select {
 }
 
 html.light-theme .text-amber-200,
+html.light-theme .text-amber-100,
 html.light-theme .text-amber-100\/90,
 html.light-theme .text-amber-300 {
   color: #92400e !important;
 }
 
-html.light-theme .text-emerald-300 {
-  color: #065f46 !important;
+html.light-theme .text-emerald-300,
+html.light-theme .text-emerald-400 {
+  color: #047857 !important;
 }
 
-html.light-theme .text-rose-300 {
-  color: #9f1239 !important;
+html.light-theme .text-sky-400 {
+  color: #0369a1 !important;
+}
+
+html.light-theme .text-rose-300,
+html.light-theme .text-rose-400 {
+  color: #be123c !important;
 }

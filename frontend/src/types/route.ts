@@ -19,19 +19,43 @@ export interface ChargingStation {
   arrival_pct?: number;
   departure_pct?: number;
   charge_time_min?: number;
+  detour_km?: number;
+  detour_min?: number;
+  selection_reason?: string;
+  top_candidates?: { id: string; name: string; power_kw: number; detour_min: number; wait_min: number; charge_min: number; total_min: number; selected: boolean }[];
   is_simulated: boolean;
   data_label: string;
+}
+
+export interface EnergyBreakdown {
+  base_propulsion_kwh: number;
+  elevation_kwh: number;
+  traffic_penalty_kwh: number;
+  thermal_ac_kwh: number;
+}
+
+export interface RecoverySuggestion {
+  farthest_km: number;
+  gap_km: number;
+  min_charge_needed_kwh: number;
+  nearest_station_name: string;
+  nearest_station_km?: number | null;
+  nearest_station_kw?: number | null;
 }
 
 export interface RouteOption {
   id: string;
   name: string;
+  labels?: string[];
   distance_km: number;
   drive_time_min: number;
   base_drive_time_min?: number;
   traffic_delay_min?: number;
   traffic_density: number;
   traffic_source?: string;
+  traffic_status?: 'live' | 'estimated';
+  traffic_reason?: string;
+  traffic_last_updated?: string;
   elevation_gain_m: number;
   predicted_energy_kwh: number;
   energy_added_kwh?: number;
@@ -48,6 +72,9 @@ export interface RouteOption {
   is_recommended: boolean;
   warnings: string[];
   districts_passed?: string[];
+  energy_breakdown?: EnergyBreakdown | null;
+  recovery_suggestion?: RecoverySuggestion | null;
+  soc_profile?: { km: number; soc: number; elevation_delta_m?: number; station?: string }[];
   geometry: [number, number][];
 }
 
@@ -57,6 +84,9 @@ export interface RoutePlanResponse {
   available_range_km: number;
   recommended_route_id: string;
   traffic_source?: string;
+  traffic_status?: 'live' | 'estimated';
+  traffic_reason?: string;
+  traffic_last_updated?: string;
   live_temperature_c?: number;
   explanation: string[];
   routes: RouteOption[];

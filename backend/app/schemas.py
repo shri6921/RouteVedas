@@ -30,6 +30,7 @@ class DirectionStepOut(BaseModel):
 class ChargingStationOut(BaseModel):
     id: str
     name: str
+    labels: List[str] = []
     lat: float
     lon: float
     total_ports: int
@@ -41,6 +42,10 @@ class ChargingStationOut(BaseModel):
     arrival_pct: Optional[float] = None
     departure_pct: Optional[float] = None
     charge_time_min: Optional[float] = None
+    detour_km: float = 0.0
+    detour_min: float = 0.0
+    selection_reason: str = ""
+    top_candidates: List[dict] = []
     is_simulated: bool = True
     data_label: str = "Simulated Charging Station Telemetry"
 
@@ -53,7 +58,10 @@ class RouteOptionOut(BaseModel):
     base_drive_time_min: float = 0.0
     traffic_delay_min: float = 0.0
     traffic_density: float
-    traffic_source: str = "Live Traffic"
+    traffic_source: str = "Estimated Traffic"
+    traffic_status: str = "estimated"
+    traffic_reason: str = "Live data unavailable, using typical traffic for this time"
+    traffic_last_updated: str = ""
     elevation_gain_m: float
     predicted_energy_kwh: float
     energy_added_kwh: float = 0.0
@@ -70,6 +78,9 @@ class RouteOptionOut(BaseModel):
     is_recommended: bool
     warnings: List[str]
     districts_passed: List[str] = []
+    energy_breakdown: Optional[dict] = None
+    recovery_suggestion: Optional[dict] = None
+    soc_profile: List[dict] = []
     geometry: List[List[float]]
 
 
@@ -78,7 +89,10 @@ class RoutePlanResponse(BaseModel):
     destination: dict
     available_range_km: float
     recommended_route_id: str
-    traffic_source: str = "Live Traffic"
+    traffic_source: str = "Estimated Traffic"
+    traffic_status: str = "estimated"
+    traffic_reason: str = "Live data unavailable, using typical traffic for this time"
+    traffic_last_updated: str = ""
     live_temperature_c: float = 28.0
     explanation: List[str]
     routes: List[RouteOptionOut]

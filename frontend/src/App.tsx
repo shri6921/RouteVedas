@@ -1,19 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
+  ArrowRight,
   ArrowUpDown,
-  BatteryCharging,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  CloudSun,
   Crosshair,
+  Database,
+  ExternalLink,
+  Gauge,
+  Leaf,
   MapPin,
+  Mountain,
   Navigation,
+  Search,
+  Server,
+  ShieldCheck,
   SlidersHorizontal,
   Zap,
-  ExternalLink,
-  Leaf,
   CheckCircle2,
 } from 'lucide-react';
 import {
@@ -46,15 +54,37 @@ export default function App() {
     document.documentElement.classList.toggle('light-theme', theme === 'light');
     localStorage.setItem('routevedas_theme', theme);
   }, [theme]);
+
   const [apiOnline, setApiOnline] = useState(false);
+  const [apiLatencyMs, setApiLatencyMs] = useState<number | null>(null);
+  const [liveTrafficEnabled, setLiveTrafficEnabled] = useState(false);
   const [tomtomKey, setTomtomKey] = useState('');
   const [standaloneStations, setStandaloneStations] = useState<ChargingStation[]>([]);
 
-  useEffect(() => {
-    checkHealth().then((h) => setApiOnline(h.ok));
-    fetchConfig().then((cfg) => setTomtomKey(cfg.tomtom_tile_key));
-    fetchNearbyStations(18.798, 73.367, 45).then(setStandaloneStations);
+  const refreshConnection = useCallback(() => {
+    const t0 = performance.now();
+    checkHealth().then((h) => {
+      setApiOnline(h.ok);
+      setLiveTrafficEnabled(Boolean(h.live_traffic_enabled));
+      setApiLatencyMs(h.ok ? Math.round(performance.now() - t0) : null);
+      if (h.ok) {
+        fetchConfig().then((cfg) => setTomtomKey(cfg.tomtom_tile_key));
+        fetchNearbyStations(18.798, 73.367, 60).then((st) => {
+          if (st.length > 0) setStandaloneStations(st);
+        });
+      }
+    });
   }, []);
+
+  useEffect(() => {
+    refreshConnection();
+  }, [refreshConnection]);
+
+  useEffect(() => {
+    if (apiOnline) return;
+    const id = window.setInterval(refreshConnection, 5000);
+    return () => window.clearInterval(id);
+  }, [apiOnline, refreshConnection]);
 
   const [origin, setOrigin] = useState('Pune');
   const [destination, setDestination] = useState('Mumbai');
@@ -74,13 +104,17 @@ export default function App() {
   const [originSug, setOriginSug] = useState<{ name: string }[]>([]);
   const [destSug, setDestSug] = useState<{ name: string }[]>([]);
 
-  // Google Maps-style collapsible planner sidebar & tabs
   const [plannerOpen, setPlannerOpen] = useState(true);
   const [showEvSettings, setShowEvSettings] = useState(false);
   const [plannerTab, setPlannerTab] = useState<PlannerTab>('summary');
   const [actualKwh, setActualKwh] = useState('');
   const [feedbackMsg, setFeedbackMsg] = useState('');
   const [submittingFb, setSubmittingFb] = useState(false);
+
+  // Charging Stations filter & sort state
+  const [stationQuery, setStationQuery] = useState('');
+  const [stationFilter, setStationFilter] = useState<'all' | 'available' | 'fast'>('all');
+  const [stationSort, setStationSort] = useState<'wait' | 'power' | 'name'>('wait');
 
   const originTimerRef = useRef<number | null>(null);
   const destTimerRef = useRef<number | null>(null);
@@ -215,17 +249,63 @@ export default function App() {
   const activeRoute =
     plan?.routes.find((r) => r.id === selectedRouteId) ||
     plan?.routes.find((r) => r.is_recommended) ||
+    plan?.routes[0] ||
     null;
+
+  const allVisibleStations = activeRoute?.nearby_stations?.length
+    ? activeRoute.nearby_stations
+    : standaloneStations;
+
+  const filteredStations = useMemo(() => {
+    const q = stationQuery.trim().toLowerCase();
+    return allVisibleStations
+      .filter((s) => {
+        if (q && !s.name.toLowerCase().includes(q)) return false;
+        if (stationFilter === 'available' && s.available_ports === 0) return false;
+        if (stationFilter === 'fast' && s.power_kw < 100) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        if (stationSort === 'power') return b.power_kw - a.power_kw;
+        if (stationSort === 'name') return a.name.localeCompare(b.name);
+        return a.predicted_wait_min - b.predicted_wait_min;
+      });
+  }, [allVisibleStations, stationQuery, stationFilter, stationSort]);
+
+  const networkStats = useMemo(() => {
+    const list = allVisibleStations;
+    if (list.length === 0) return { count: 0, avgWait: 0, freePorts: 0, maxKw: 0 };
+    const avgWait = list.reduce((acc, s) => acc + s.predicted_wait_min, 0) / list.length;
+    const freePorts = list.reduce((acc, s) => acc + s.available_ports, 0);
+    const maxKw = Math.max(...list.map((s) => s.power_kw));
+    return { count: list.length, avgWait: Number(avgWait.toFixed(1)), freePorts, maxKw };
+  }, [allVisibleStations]);
+
+  const launchScenarioFromOverview = (sc: string, pct: number) => {
+    setScenario(sc);
+    setBatteryPct(pct);
+    if (sc === 'heavy_traffic') {
+      setTrafficMode('simulated');
+      setTrafficLevel('high');
+    } else {
+      setTrafficMode('live');
+    }
+    setActivePage('planner');
+    runPlan(sc, pct);
+  };
 
   const PAGE_META: Record<NavPage, { title: string; desc: string }> = {
     overview: { title: 'Platform Overview', desc: 'Intelligent journeys. Smarter energy. Better routes.' },
     planner: {
       title: 'Journey Planner',
-      desc: 'Google Maps-style search, live traffic, turn-by-turn directions & EV charging stations.',
+      desc: 'EV-aware routing with live congestion, battery reserve feasibility & ML-predicted charging stops.',
     },
-    stations: { title: 'Charging Stations', desc: 'OpenChargeMap locations where available, plus curated corridor stations, with ML-predicted queue wait (simulated telemetry).' },
-    analytics: { title: 'AI & ML Analytics', desc: 'Scikit-learn RandomForest evaluation metrics vs. baseline.' },
-    about: { title: 'About RouteVedas', desc: 'Architecture, live traffic data sources, and transparency.' },
+    stations: {
+      title: 'Charging Stations',
+      desc: 'OpenChargeMap locations paired with OCPP-ready simulated queue telemetry & ML wait forecasts.',
+    },
+    analytics: { title: 'AI & ML Analytics', desc: 'Scikit-learn RandomForest rate & queue-wait models vs. baselines.' },
+    about: { title: 'About RouteVedas', desc: 'System architecture, live data sources, and transparent engineering scope.' },
   };
 
   return (
@@ -237,138 +317,368 @@ export default function App() {
           title={PAGE_META[activePage].title}
           description={PAGE_META[activePage].desc}
           apiOnline={apiOnline}
+          apiLatencyMs={apiLatencyMs}
+          liveTrafficEnabled={liveTrafficEnabled}
           demoScenario={scenario}
           theme={theme}
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          onRetryApi={refreshConnection}
         />
 
         <main className="flex-1 p-4 md:p-5 space-y-5 max-w-[1600px] w-full mx-auto">
           {error && (
-            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-sm">
-              {error}
+            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-sm flex items-center justify-between gap-2">
+              <span>{error}</span>
+              <button type="button" onClick={() => setError('')} className="text-xs underline">
+                Dismiss
+              </button>
             </div>
           )}
 
           {activePage === 'overview' && (
             <div className="space-y-6">
-              <div className="grid sm:grid-cols-3 gap-4">
-                <div className="p-5 rounded-xl bg-slate-900 border border-slate-800">
-                  <div className="text-xs text-slate-400">Backend API Status</div>
-                  <div className="text-lg font-semibold text-white mt-1">
-                    {apiOnline ? 'Connected' : 'Offline (server may be waking up, retry in ~30 s)'}
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+                  <div className="text-xs text-slate-300 flex items-center justify-between">
+                    <span>Backend API Status</span>
+                    <Server className="w-4 h-4 text-emerald-400" />
+                  </div>
+                  <div className="text-lg font-bold text-white">
+                    {apiOnline ? 'Connected' : 'Waking Up...'}
+                  </div>
+                  <div className="text-[11px] text-emerald-400">
+                    {apiLatencyMs !== null ? `Health latency: ${apiLatencyMs} ms` : 'Checking FastAPI...'}
                   </div>
                 </div>
-                <div className="p-5 rounded-xl bg-slate-900 border border-slate-800">
-                  <div className="text-xs text-slate-400">EV Chargers Visible</div>
-                  <div className="text-lg font-semibold text-emerald-400 mt-1">
+
+                <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+                  <div className="text-xs text-slate-300 flex items-center justify-between">
+                    <span>Network EV Chargers</span>
+                    <Zap className="w-4 h-4 text-amber-400" />
+                  </div>
+                  <div className="text-lg font-bold text-emerald-400">{networkStats.count} Hubs</div>
+                  <div className="text-[11px] text-slate-300">
+                    {networkStats.freePorts} free ports · Max {networkStats.maxKw} kW
+                  </div>
+                </div>
+
+                <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+                  <div className="text-xs text-slate-300 flex items-center justify-between">
+                    <span>Avg. ML Predicted Wait</span>
+                    <Gauge className="w-4 h-4 text-sky-400" />
+                  </div>
+                  <div className="text-lg font-bold text-white">{networkStats.avgWait} min</div>
+                  <div className="text-[11px] text-slate-300">Across visible corridor stations</div>
+                </div>
+
+                <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+                  <div className="text-xs text-slate-300 flex items-center justify-between">
+                    <span>Last Planned Route</span>
+                    <Leaf className="w-4 h-4 text-teal-400" />
+                  </div>
+                  <div className="text-sm font-bold text-white truncate">
+                    {plan ? `${origin} → ${destination}` : 'Pune → Mumbai (Ready)'}
+                  </div>
+                  <div className="text-[11px] text-emerald-400">
                     {activeRoute
-                      ? activeRoute.nearby_stations?.length ?? activeRoute.charging_stops.length
-                      : standaloneStations.length}
-                  </div>
-                </div>
-                <div className="p-5 rounded-xl bg-slate-900 border border-slate-800">
-                  <div className="text-xs text-slate-400">Last Planned Route</div>
-                  <div className="text-lg font-semibold text-white mt-1">
-                    {plan ? `${origin} → ${destination}` : 'None'}
+                      ? `${activeRoute.predicted_energy_kwh} kWh · ${(activeRoute.distance_km * 0.16).toFixed(1)} kg CO₂ saved`
+                      : 'Launch a scenario below'}
                   </div>
                 </div>
               </div>
-              <button
-                onClick={() => setActivePage('planner')}
-                className="px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-sm hover:bg-emerald-400 transition"
-              >
-                Open Journey Planner
-              </button>
+
+              {/* Active Data Sources */}
+              <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+                <h2 className="text-sm font-semibold text-white">Active Data Sources & Pipelines</h2>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
+                    <span className="text-slate-200 font-medium">TomTom Live Traffic</span>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${liveTrafficEnabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-300'}`}>
+                      {liveTrafficEnabled ? 'Live Key Active' : 'OSRM Fallback'}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
+                    <span className="text-slate-200 font-medium">OSRM / ORS Routing</span>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-400">Active</span>
+                  </div>
+                  <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
+                    <span className="text-slate-200 font-medium">OpenChargeMap POIs</span>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-400">Active + Curated</span>
+                  </div>
+                  <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
+                    <span className="text-slate-200 font-medium">Open-Meteo Weather</span>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-400">Live Temp</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Scenario Launcher */}
+              <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-white">Quick Demo Scenario Launcher</h2>
+                    <p className="text-xs text-slate-300">Jump straight into Journey Planner with a pre-configured EV scenario</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActivePage('planner')}
+                    className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-xs hover:bg-emerald-400 transition"
+                  >
+                    Open Journey Planner
+                  </button>
+                </div>
+                <DemoSelector activeScenario={scenario} onSelect={launchScenarioFromOverview} />
+              </div>
             </div>
           )}
 
-          {activePage === 'analytics' && <AnalyticsView />}
+          {activePage === 'analytics' && <AnalyticsView theme={theme} />}
 
           {activePage === 'about' && (
-            <div className="p-6 rounded-xl bg-slate-900 border border-slate-800 space-y-3 text-sm text-slate-300">
-              <h2 className="text-base font-semibold text-white">RouteVedas — Data Transparency</h2>
-              <p>
-                <strong>Real APIs:</strong> TomTom Live Traffic & Routing (when TOMTOM_API_KEY is set), OpenRouteService /
-                OSRM (turn-by-turn roads & elevation), OpenChargeMap (EV station locations & kW), Open-Meteo (live
-                temperature).
-              </p>
-              <p>
-                <strong>Machine Learning:</strong> Two Scikit-learn RandomForestRegressor models trained on reproducible
-                synthetic datasets, evaluated with MAE, RMSE, and R².
-              </p>
+            <div className="space-y-5">
+              {/* System Architecture Diagram */}
+              <div className="p-6 rounded-xl bg-slate-900 border border-slate-800 space-y-4">
+                <h2 className="text-base font-semibold text-white">System Architecture</h2>
+                <div className="grid md:grid-cols-4 gap-3 items-center text-xs">
+                  <div className="p-4 rounded-xl bg-slate-950 border border-emerald-500/30 space-y-1">
+                    <div className="font-bold text-emerald-400">1. React + Vite UI</div>
+                    <div className="text-slate-300">Leaflet live map, Recharts analytics, EV presets & Google Maps handoff.</div>
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-950 border border-sky-500/30 space-y-1">
+                    <div className="font-bold text-sky-400">2. FastAPI Backend</div>
+                    <div className="text-slate-300">Async routing, concurrent OCM station fetch & leg-by-leg SOC simulator.</div>
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-950 border border-amber-500/30 space-y-1">
+                    <div className="font-bold text-amber-300">3. Dual RandomForest ML</div>
+                    <div className="text-slate-300">Predicts kWh/km energy rate & charger queue wait time with cached models.</div>
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-950 border border-teal-500/30 space-y-1">
+                    <div className="font-bold text-teal-400">4. Live APIs & SQLite</div>
+                    <div className="text-slate-300">TomTom, OSRM, OpenChargeMap, Open-Meteo & /api/trip-feedback loop.</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Data Transparency & OCPP Digital Twin Framing */}
+              <div className="p-6 rounded-xl bg-slate-900 border border-slate-800 space-y-3 text-sm text-slate-200">
+                <h2 className="text-base font-semibold text-white flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  Data Transparency & OCPP-Ready Digital Twin
+                </h2>
+                <p>
+                  <strong>Real APIs:</strong> TomTom Live Traffic & Routing (when <code>TOMTOM_API_KEY</code> is set),
+                  OpenRouteService / OSRM (turn-by-turn roads & elevation), OpenChargeMap (EV station locations & kW),
+                  and Open-Meteo (live ambient temperature).
+                </p>
+                <p>
+                  <strong>OCPP-Ready Queue Layer:</strong> Public charging networks lack open real-time port occupancy feeds,
+                  so RouteVedas uses a deterministic time-varying digital twin layer (station ID + hour + demand) ready to
+                  swap directly with live OCPP 2.0.1 webhooks.
+                </p>
+                <p>
+                  <strong>Machine Learning:</strong> Two Scikit-learn RandomForestRegressor models trained on reproducible
+                  physics-inspired datasets, evaluated against physics and mean baselines. Real trip logs from{' '}
+                  <code>/api/trip-feedback</code> are stored in SQLite for future calibration.
+                </p>
+              </div>
+
+              {/* Compact Tech Stack & Roadmap Row */}
+              <div className="grid md:grid-cols-2 gap-4 text-xs">
+                <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                  <div className="font-semibold text-white">Tech Stack</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['React 18 + TypeScript', 'Tailwind CSS', 'Leaflet Maps', 'Recharts', 'FastAPI Backend', 'Scikit-learn RF', 'SQLite'].map((t) => (
+                      <span key={t} className="px-2.5 py-1 rounded-md bg-slate-950 border border-slate-800 text-slate-300 font-medium">
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                  <div className="font-semibold text-white">Next Roadmap</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['OCPP 2.0.1 Live Webhooks', 'BMS OBD-II BLE Sync', 'UPI Charger Slot Booking', 'Multi-Stop Highway Planner'].map((r) => (
+                      <span key={r} className="px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-medium">
+                        {r}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
           {activePage === 'stations' && (
             <div className="space-y-4">
+              {/* Filter & Sort Controls */}
+              <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    value={stationQuery}
+                    onChange={(e) => setStationQuery(e.target.value)}
+                    placeholder="Search station name..."
+                    className="w-full pl-9 pr-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {(
+                    [
+                      { id: 'all', label: 'All Stations' },
+                      { id: 'available', label: 'Available Ports' },
+                      { id: 'fast', label: '100+ kW Fast' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setStationFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-lg font-semibold transition ${
+                        stationFilter === f.id
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'bg-slate-950 border border-slate-700 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                  <select
+                    value={stationSort}
+                    onChange={(e) => setStationSort(e.target.value as 'wait' | 'power' | 'name')}
+                    className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200"
+                  >
+                    <option value="wait">Sort: Lowest Wait</option>
+                    <option value="power">Sort: Highest Power (kW)</option>
+                    <option value="name">Sort: Name (A–Z)</option>
+                  </select>
+                </div>
+              </div>
+
               <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {(activeRoute?.nearby_stations?.length
-                  ? activeRoute.nearby_stations
-                  : standaloneStations
-                ).map((s) => (
-                  <div key={s.id} className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5">
-                    <div className="flex justify-between items-start gap-2">
-                      <div>
-                        <div className="font-semibold text-white text-sm">{s.name}</div>
-                        <div className="text-xs text-slate-400">
-                          Lat {s.lat.toFixed(4)}, Lon {s.lon.toFixed(4)}
+                {filteredStations.map((s) => {
+                  const status =
+                    s.available_ports === 0 || s.queue_length > 0
+                      ? { label: 'Busy', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30', bar: 'bg-rose-500' }
+                      : s.available_ports <= 1 || s.predicted_wait_min >= 5
+                      ? { label: 'Moderate', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30', bar: 'bg-amber-400' }
+                      : { label: 'Available', cls: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30', bar: 'bg-emerald-500' };
+                  const occPct = Math.round(((s.total_ports - s.available_ports) / Math.max(s.total_ports, 1)) * 100);
+                  return (
+                    <div key={s.id} className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+                      <div className="flex justify-between items-start gap-2">
+                        <div>
+                          <div className="font-semibold text-white text-sm">{s.name}</div>
+                          <div className="text-xs text-slate-300">
+                            Lat {s.lat.toFixed(4)}, Lon {s.lon.toFixed(4)}
+                          </div>
+                        </div>
+                        <div className="flex flex-col items-end gap-1">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                            {s.power_kw} kW
+                          </span>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${status.cls}`}>
+                            {status.label}
+                          </span>
                         </div>
                       </div>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                        {s.power_kw} kW
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2 text-xs">
-                      <div className="p-2 rounded bg-slate-950 border border-slate-800">
-                        <div className="text-slate-400">Ports</div>
-                        <div className="font-semibold text-white">
-                          {s.available_ports}/{s.total_ports}
+
+                      {/* Port Occupancy Bar */}
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-slate-300">
+                          <span>Port Occupancy</span>
+                          <span>{s.available_ports}/{s.total_ports} available</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-slate-950 overflow-hidden">
+                          <div className={`h-full ${status.bar} rounded-full`} style={{ width: `${occPct}%` }} />
                         </div>
                       </div>
-                      <div className="p-2 rounded bg-slate-950 border border-slate-800">
-                        <div className="text-slate-400">Queue</div>
-                        <div className="font-semibold text-white">{s.queue_length}</div>
+
+                      <div className="grid grid-cols-3 gap-2 text-xs">
+                        <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                          <div className="text-slate-300">Ports</div>
+                          <div className="font-semibold text-white">
+                            {s.available_ports}/{s.total_ports}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                          <div className="text-slate-300">Queue</div>
+                          <div className="font-semibold text-white">{s.queue_length}</div>
+                        </div>
+                        <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                          <div className="text-slate-300">ML Wait</div>
+                          <div className="font-semibold text-amber-300">{s.predicted_wait_min} min</div>
+                        </div>
                       </div>
-                      <div className="p-2 rounded bg-slate-950 border border-slate-800">
-                        <div className="text-slate-400">ML Wait</div>
-                        <div className="font-semibold text-amber-300">{s.predicted_wait_min} min</div>
+
+                      <div className="flex items-center justify-between text-[11px] text-slate-300 pt-1">
+                        <span>{s.is_simulated ? 'OCPP-Ready Simulated' : 'OpenChargeMap Live'}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const coordDest = `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`;
+                            setDestination(coordDest);
+                            setActivePage('planner');
+                            runPlan(scenario, batteryPct, excludedIds, origin, coordDest);
+                          }}
+                          className="inline-flex items-center gap-1 text-emerald-400 hover:text-emerald-300 font-semibold"
+                        >
+                          <span>Navigate</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-                      <span>{s.is_simulated ? 'Curated / Simulated' : 'OpenChargeMap Live'}</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const coordDest = `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`;
-                          setDestination(coordDest);
-                          setActivePage('planner');
-                          runPlan(scenario, batteryPct, excludedIds, origin, coordDest);
-                        }}
-                        className="text-emerald-400 hover:text-emerald-300 font-semibold"
-                      >
-                        Navigate →
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
 
           {activePage === 'planner' && (
             <div className="space-y-4">
-              {/* Top Quick Bar: Live Traffic Badge + Demo Presets */}
+              {/* Top Quick Bar: Live Traffic Badge + Weather/Elevation Strip + Demo Presets */}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-medium">
-                    <Activity className="w-3.5 h-3.5" />
-                    {trafficMode === 'live'
-                      ? plan?.traffic_source || 'Real-Time Live Traffic Active'
-                      : `Simulated Traffic (${trafficLevel})`}
-                  </span>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {!apiOnline ? (
+                    <button
+                      type="button"
+                      onClick={refreshConnection}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-semibold bg-rose-500/15 border-rose-500/40 text-rose-300 hover:bg-rose-500/25 transition"
+                    >
+                      <Activity className="w-3.5 h-3.5" />
+                      <span>Offline · Retry</span>
+                    </button>
+                  ) : plan?.traffic_status === 'live' ? (
+                    <span
+                      title={plan.traffic_reason || 'Live TomTom traffic'}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-semibold bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                    >
+                      <Activity className="w-3.5 h-3.5" />
+                      <span>
+                        Live traffic
+                        {plan.traffic_last_updated
+                          ? ` · Updated ${new Date(plan.traffic_last_updated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                          : ''}
+                      </span>
+                    </span>
+                  ) : (
+                    <span
+                      title={plan?.traffic_reason || 'Live data unavailable, using typical traffic for this time'}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-semibold bg-amber-500/15 border-amber-500/40 text-amber-300"
+                    >
+                      <Activity className="w-3.5 h-3.5" />
+                      <span>Estimated traffic · Live data unavailable, using typical traffic for this time</span>
+                    </span>
+                  )}
                   {plan?.live_temperature_c !== undefined && (
-                    <span className="px-2.5 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-300">
-                      🌡️ {plan.live_temperature_c}°C
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-200">
+                      <CloudSun className="w-3.5 h-3.5 text-amber-300" />
+                      Open-Meteo: {plan.live_temperature_c}°C
+                    </span>
+                  )}
+                  {activeRoute && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-200">
+                      <Mountain className="w-3.5 h-3.5 text-sky-400" />
+                      Elevation Gain: {activeRoute.elevation_gain_m} m
                     </span>
                   )}
                 </div>
@@ -388,11 +698,40 @@ export default function App() {
                 />
               </div>
 
-              {/* Google Maps-style Split View: Collapsible Planner Sidebar + Interactive Map */}
+              {/* Infeasible Recovery Banner */}
+              {activeRoute && !activeRoute.is_feasible && (
+                <div className="p-4 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold text-rose-100">
+                        Battery Reserve Alert: Route cannot complete at {batteryPct}% SOC
+                      </div>
+                      <div className="mt-0.5">
+                        {activeRoute.recovery_suggestion
+                          ? `Nearest reachable charger: ${activeRoute.recovery_suggestion.nearest_station_name} (${activeRoute.recovery_suggestion.nearest_station_kw ?? 50} kW) — add at least +${activeRoute.recovery_suggestion.min_charge_needed_kwh} kWh to close the ${activeRoute.recovery_suggestion.gap_km} km gap.`
+                          : activeRoute.warnings[0]}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScenario('low_battery');
+                      setBatteryPct(25);
+                      runPlan('low_battery', 25);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold hover:bg-emerald-400 transition"
+                  >
+                    Try 25% + Charging Stop
+                  </button>
+                </div>
+              )}
+
+              {/* Split View: Collapsible Planner Sidebar + Interactive Map */}
               <div className="relative flex flex-col lg:flex-row gap-4 items-stretch">
-                {/* Collapsible Route & Directions Sidebar */}
                 {plannerOpen ? (
-                  <div className="w-full lg:w-[390px] shrink-0 rounded-2xl bg-slate-900/95 border border-slate-800 shadow-2xl flex flex-col max-h-[680px]">
+                  <div className="w-full lg:w-[410px] shrink-0 rounded-2xl bg-slate-900/95 border border-slate-800 shadow-2xl flex flex-col max-h-[760px]">
                     <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <Navigation className="w-4 h-4 text-emerald-400" />
@@ -401,7 +740,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setPlannerOpen(false)}
-                        className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+                        className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition"
                         title="Collapse Planner Sidebar"
                       >
                         <ChevronLeft className="w-4 h-4" />
@@ -508,12 +847,12 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setShowEvSettings((v) => !v)}
-                          className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-xs text-slate-300 hover:border-slate-700 transition"
+                          className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-xs text-slate-200 hover:border-slate-700 transition"
                         >
                           <span className="flex items-center gap-2">
                             <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
                             EV: <strong>{batteryPct}%</strong> · {capacity} kWh ·{' '}
-                            {trafficMode === 'live' ? 'Live Traffic' : `Sim (${trafficLevel})`}
+                            {plan?.traffic_status === 'live' ? 'Live traffic' : 'Estimated traffic'}
                           </span>
                           {showEvSettings ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                         </button>
@@ -584,7 +923,7 @@ export default function App() {
                               </select>
                             </label>
 
-                            <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                            <label className="flex items-center gap-2 text-slate-200 cursor-pointer">
                               <input
                                 type="checkbox"
                                 checked={acOn}
@@ -624,16 +963,18 @@ export default function App() {
                           </div>
                         )}
 
-                        <button
-                          type="submit"
-                          disabled={loading}
-                          className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-bold text-sm shadow-lg transition disabled:opacity-60"
-                        >
-                          {loading ? 'Finding Live Route...' : 'Get Directions & EV Route'}
-                        </button>
+                        <div className="sticky bottom-0 z-10 pt-2 pb-1 bg-slate-900/95 backdrop-blur-sm">
+                          <button
+                            type="submit"
+                            disabled={loading}
+                            className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-bold text-sm shadow-lg transition disabled:opacity-60"
+                          >
+                            {loading ? 'Finding Live Route...' : 'Get Directions & EV Route'}
+                          </button>
+                        </div>
                       </form>
 
-                      {/* Sidebar Tabs for Results: Summary | Directions | Chargers */}
+                      {/* Sidebar Tabs for Results */}
                       {plan && activeRoute && (
                         <div className="space-y-3 pt-2 border-t border-slate-800">
                           <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs">
@@ -654,7 +995,7 @@ export default function App() {
                                 className={`py-1.5 rounded-lg font-semibold transition ${
                                   plannerTab === t.id
                                     ? 'bg-emerald-500 text-slate-950'
-                                    : 'text-slate-400 hover:text-white'
+                                    : 'text-slate-300 hover:text-white'
                                 }`}
                               >
                                 {t.label}
@@ -664,36 +1005,128 @@ export default function App() {
 
                           {plannerTab === 'summary' && (
                             <div className="space-y-2.5 text-xs">
-                              {/* Open in Google Maps + EV vs Petrol Savings */}
+                              {/* Recommended Charging Stop Card */}
+                              {activeRoute.charging_stops.length > 0 && (
+                                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 space-y-2">
+                                  <div className="flex justify-between items-center">
+                                    <span className="font-bold text-amber-100 flex items-center gap-1.5">
+                                      <Zap className="w-3.5 h-3.5 text-amber-400" />
+                                      Recommended Charging Stop ({activeRoute.charging_stops.length})
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const nextExcl = [...excludedIds, activeRoute.charging_stops[0].id];
+                                        setExcludedIds(nextExcl);
+                                        runPlan(scenario, batteryPct, nextExcl);
+                                      }}
+                                      className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] hover:bg-rose-500/30"
+                                    >
+                                      Avoid & Replan
+                                    </button>
+                                  </div>
+                                  {activeRoute.charging_stops.map((st, idx) => (
+                                    <div key={st.id} className="p-2 rounded-lg bg-slate-950/70 border border-amber-500/20 space-y-1 text-[11px]">
+                                      <div className="font-semibold text-white">
+                                        {idx + 1}. {st.name} ({st.power_kw} kW)
+                                      </div>
+                                      <div className="text-slate-200">
+                                        Ports: {st.available_ports}/{st.total_ports} · Queue: {st.queue_length} · ML Wait: {st.predicted_wait_min} min
+                                      </div>
+                                      <div className="text-emerald-300">
+                                        Arrival {st.arrival_pct ?? '—'}% → Target {st.departure_pct ?? '—'}% · Charge {st.charge_time_min ?? '—'} min (@ {st.route_km ?? '—'} km)
+                                      </div>
+                                      {st.selection_reason && (
+                                        <div className="text-[10px] text-amber-200/90">{st.selection_reason}</div>
+                                      )}
+                                      {st.top_candidates && st.top_candidates.length > 0 && (
+                                        <div className="mt-1.5 pt-1.5 border-t border-amber-500/20 space-y-1">
+                                          <div className="text-[10px] font-semibold text-amber-100">Why this charger? (Top 3)</div>
+                                          <div className="space-y-0.5 text-[10px]">
+                                            {st.top_candidates.map((c) => (
+                                              <div
+                                                key={c.id || c.name}
+                                                className={`flex items-center justify-between gap-1 px-1.5 py-0.5 rounded ${
+                                                  c.selected ? 'bg-emerald-500/20 text-emerald-200 font-semibold' : 'text-slate-300'
+                                                }`}
+                                              >
+                                                <span className="truncate">{c.name}</span>
+                                                <span className="shrink-0 tabular-nums">
+                                                  {c.detour_min}m+{c.wait_min}m+{c.charge_min}m = {c.total_min}m
+                                                </span>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Why This Route */}
+                              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5 text-[11px]">
+                                <div className="font-semibold text-white">Why this route ({activeRoute.name})</div>
+                                <ul className="space-y-1 text-slate-300 list-disc pl-4">
+                                  <li>Composite score: <b className="text-emerald-400">{activeRoute.optimization_score}/100</b></li>
+                                  <li>Arrival battery: <b className="text-sky-400">{activeRoute.arrival_battery_pct}%</b> (reserve floor {reservePct}%)</li>
+                                  <li>{activeRoute.traffic_status === 'live' ? 'Live' : 'Estimated'} traffic delay: <b className="text-amber-300">+{activeRoute.traffic_delay_min} min</b></li>
+                                  <li>Status: <b className={activeRoute.is_feasible ? 'text-emerald-400' : 'text-rose-400'}>{activeRoute.is_feasible ? (activeRoute.charging_stops.length > 0 ? 'Feasible with charging stop' : 'Directly feasible') : 'Requires charge before trip'}</b></li>
+                                </ul>
+                              </div>
+
+                              {/* Energy & Cost Breakdown */}
                               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
-                                <div className="flex items-center justify-between">
+                                <div className="flex items-center justify-between gap-2">
                                   <span className="font-bold text-emerald-400 flex items-center gap-1.5">
                                     <Leaf className="w-3.5 h-3.5" />
-                                    EV vs Petrol Savings
+                                    Energy & Cost Breakdown
                                   </span>
                                   <a
-                                    href={`https://www.google.com/maps/dir/?api=1&origin=${plan.origin.lat},${plan.origin.lon}&destination=${plan.destination.lat},${plan.destination.lon}&travelmode=driving`}
+                                    href={`https://www.google.com/maps/dir/?api=1&origin=${plan.origin.lat},${plan.origin.lon}&destination=${plan.destination.lat},${plan.destination.lon}${activeRoute.charging_stops[0] ? `&waypoints=${activeRoute.charging_stops[0].lat},${activeRoute.charging_stops[0].lon}` : ''}&travelmode=driving`}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold text-[11px] hover:bg-sky-400 transition"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold text-[11px] hover:bg-sky-400 transition shrink-0"
                                   >
                                     <ExternalLink className="w-3 h-3" />
-                                    Open in Google Maps
+                                    Google Maps
                                   </a>
                                 </div>
+
+                                {activeRoute.energy_breakdown && (
+                                  <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-200">
+                                    <div className="p-1.5 rounded bg-slate-950 border border-slate-800 flex justify-between">
+                                      <span>Base Propulsion</span>
+                                      <b>{activeRoute.energy_breakdown.base_propulsion_kwh} kWh</b>
+                                    </div>
+                                    <div className="p-1.5 rounded bg-slate-950 border border-slate-800 flex justify-between">
+                                      <span>Elevation</span>
+                                      <b>+{activeRoute.energy_breakdown.elevation_kwh} kWh</b>
+                                    </div>
+                                    <div className="p-1.5 rounded bg-slate-950 border border-slate-800 flex justify-between">
+                                      <span>Traffic Penalty</span>
+                                      <b>+{activeRoute.energy_breakdown.traffic_penalty_kwh} kWh</b>
+                                    </div>
+                                    <div className="p-1.5 rounded bg-slate-950 border border-slate-800 flex justify-between">
+                                      <span>Cabin AC / Thermal</span>
+                                      <b>+{activeRoute.energy_breakdown.thermal_ac_kwh} kWh</b>
+                                    </div>
+                                  </div>
+                                )}
+
                                 <div className="grid grid-cols-3 gap-1.5 text-center">
                                   <div className="p-1.5 rounded-lg bg-slate-950 border border-slate-800">
-                                    <div className="text-[10px] text-slate-400">EV Cost</div>
+                                    <div className="text-[10px] text-slate-300">EV Cost</div>
                                     <div className="font-bold text-white">₹{Math.round(activeRoute.predicted_energy_kwh * 12)}</div>
                                   </div>
                                   <div className="p-1.5 rounded-lg bg-slate-950 border border-slate-800">
-                                    <div className="text-[10px] text-slate-400">Money Saved</div>
+                                    <div className="text-[10px] text-slate-300">Money Saved</div>
                                     <div className="font-bold text-emerald-400">
                                       ₹{Math.max(0, Math.round((activeRoute.distance_km / 15) * 105 - activeRoute.predicted_energy_kwh * 12))}
                                     </div>
                                   </div>
                                   <div className="p-1.5 rounded-lg bg-slate-950 border border-slate-800">
-                                    <div className="text-[10px] text-slate-400">CO₂ Saved</div>
+                                    <div className="text-[10px] text-slate-300">CO₂ Saved</div>
                                     <div className="font-bold text-teal-400">{(activeRoute.distance_km * 0.16).toFixed(1)} kg</div>
                                   </div>
                                 </div>
@@ -702,7 +1135,7 @@ export default function App() {
                               <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
                                 <div className="font-bold text-emerald-400">AI Route Insights</div>
                                 {plan.explanation.map((line, i) => (
-                                  <div key={i} className="text-slate-300">
+                                  <div key={i} className="text-slate-200">
                                     • {line}
                                   </div>
                                 ))}
@@ -710,7 +1143,10 @@ export default function App() {
 
                               {/* ML Trip Feedback Logger */}
                               <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                                <div className="font-semibold text-slate-200">Log Actual Trip Energy (ML Feedback)</div>
+                                <div className="font-semibold text-slate-200 flex items-center gap-1.5">
+                                  <Database className="w-3.5 h-3.5 text-sky-400" />
+                                  Log Actual Trip Energy (ML Feedback)
+                                </div>
                                 <div className="flex gap-1.5">
                                   <input
                                     type="number"
@@ -756,35 +1192,8 @@ export default function App() {
                                 )}
                               </div>
 
-                              {activeRoute.charging_stops.length > 0 && (
-                                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 space-y-1.5">
-                                  <div className="flex justify-between items-center">
-                                    <span className="font-semibold">
-                                      ⚡ Required Stops ({activeRoute.charging_stops.length})
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const nextExcl = [...excludedIds, activeRoute.charging_stops[0].id];
-                                        setExcludedIds(nextExcl);
-                                        runPlan(scenario, batteryPct, nextExcl);
-                                      }}
-                                      className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] hover:bg-rose-500/30"
-                                    >
-                                      Avoid First & Replan
-                                    </button>
-                                  </div>
-                                  {activeRoute.charging_stops.map((st, idx) => (
-                                    <div key={st.id} className="text-[11px] text-amber-100/90">
-                                      {idx + 1}. <strong>{st.name}</strong> (@ {st.route_km ?? '—'} km) ·{' '}
-                                      {st.arrival_pct ?? '—'}% → {st.departure_pct ?? '—'}%
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-
                               {activeRoute.districts_passed && activeRoute.districts_passed.length > 0 && (
-                                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-300">
+                                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-200">
                                   🛣️ <strong>Corridor:</strong> {activeRoute.districts_passed.join(' → ')}
                                 </div>
                               )}
@@ -792,9 +1201,9 @@ export default function App() {
                           )}
 
                           {plannerTab === 'directions' && (
-                            <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+                            <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
                               {(activeRoute.directions || []).length === 0 ? (
-                                <div className="text-xs text-slate-400 p-2">
+                                <div className="text-xs text-slate-300 p-2">
                                   Turn-by-turn steps unavailable for this fallback route.
                                 </div>
                               ) : (
@@ -809,7 +1218,7 @@ export default function App() {
                                       </span>
                                       <span className="text-slate-200">{step.instruction}</span>
                                     </div>
-                                    <span className="text-[11px] text-slate-400 shrink-0">
+                                    <span className="text-[11px] text-slate-300 shrink-0">
                                       {step.distance_km} km
                                     </span>
                                   </div>
@@ -819,7 +1228,7 @@ export default function App() {
                           )}
 
                           {plannerTab === 'chargers' && (
-                            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
                               {(activeRoute.nearby_stations || activeRoute.charging_stops).map((st) => (
                                 <div
                                   key={st.id}
@@ -834,7 +1243,7 @@ export default function App() {
                                       {st.power_kw} kW
                                     </span>
                                   </div>
-                                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                                  <div className="flex items-center justify-between text-[11px] text-slate-300">
                                     <span>
                                       Ports: {st.available_ports}/{st.total_ports} · Wait: {st.predicted_wait_min}m
                                     </span>
@@ -867,7 +1276,7 @@ export default function App() {
                     onSelectRoute={setSelectedRouteId}
                     tomtomTileKey={tomtomKey}
                     standaloneStations={standaloneStations}
-                    heightClass="h-[580px] lg:h-[680px]"
+                    heightClass="h-[600px] lg:h-[760px]"
                     onUseStationAsDest={(stn) => {
                       const coordDest = `${stn.lat.toFixed(5)}, ${stn.lon.toFixed(5)}`;
                       setDestination(coordDest);
@@ -898,7 +1307,7 @@ export default function App() {
                       reservePct={reservePct}
                     />
                   )}
-                  <ComparisonChart routes={plan.routes} />
+                  <ComparisonChart routes={plan.routes} theme={theme} />
                 </div>
               )}
             </div>
