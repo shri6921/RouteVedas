@@ -372,7 +372,6 @@ async def plan_route(req: RoutePlanRequest):
         excluded_station_ids=req.excluded_station_ids,
     )
     result["routes"] = [
-        result["routes"] = [
         enrich_route(
             route,
             origin["lat"],
@@ -381,8 +380,6 @@ async def plan_route(req: RoutePlanRequest):
             destination["lon"],
             rated_kwh=req.battery_capacity_kwh,
         )
-        for route in result["routes"]
-    ]
         for route in result["routes"]
     ]
 

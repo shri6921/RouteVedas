@@ -309,3 +309,142 @@ html.light-theme .text-rose-300,
 html.light-theme .text-rose-400 {
   color: #be123c !important;
 }
+/* ===== RouteVedas 6A: Complete Deep Navy & Electric Teal Theme ===== */
+
+/* 1. Sidebar (Deep Navy in both Light & Dark mode) */
+.rv-sidebar-navy,
+html.light-theme .rv-sidebar-navy {
+  background: linear-gradient(180deg, #0b192c 0%, #0d2137 100%) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  color: #f8fafc !important;
+}
+.rv-sidebar-navy .rv-brand-title,
+html.light-theme .rv-sidebar-navy .rv-brand-title {
+  color: #ffffff !important;
+}
+.rv-sidebar-navy .rv-brand-sub,
+html.light-theme .rv-sidebar-navy .rv-brand-sub {
+  color: #2dd4bf !important;
+}
+.rv-sidebar-navy .rv-brand-icon,
+html.light-theme .rv-sidebar-navy .rv-brand-icon {
+  background: rgba(20, 184, 166, 0.16) !important;
+  border: 1px solid rgba(45, 212, 191, 0.4) !important;
+  color: #2dd4bf !important;
+}
+.rv-sidebar-navy .rv-nav-item,
+html.light-theme .rv-sidebar-navy .rv-nav-item {
+  color: #cbd5e1 !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+}
+.rv-sidebar-navy .rv-nav-item:hover,
+html.light-theme .rv-sidebar-navy .rv-nav-item:hover {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.07) !important;
+}
+.rv-sidebar-navy .rv-nav-active,
+html.light-theme .rv-sidebar-navy .rv-nav-active {
+  color: #ffffff !important;
+  background: rgba(13, 148, 136, 0.28) !important;
+  border: 1px solid rgba(45, 212, 191, 0.45) !important;
+  box-shadow: inset 3px 0 0 #2dd4bf;
+}
+.rv-sidebar-navy .rv-nav-muted,
+html.light-theme .rv-sidebar-navy .rv-nav-muted {
+  color: #94a3b8 !important;
+}
+.rv-sidebar-navy .rv-auth-btn,
+html.light-theme .rv-sidebar-navy .rv-auth-btn {
+  background: #0d9488 !important;
+  color: #ffffff !important;
+}
+.rv-sidebar-navy .rv-auth-btn:hover,
+html.light-theme .rv-sidebar-navy .rv-auth-btn:hover {
+  background: #14b8a6 !important;
+}
+
+/* 2. Unified Electric Teal Primary Buttons (Light & Dark mode) */
+button.bg-emerald-500,
+button.bg-emerald-600,
+button.bg-teal-500,
+button.bg-teal-600,
+html.light-theme button.bg-emerald-500,
+html.light-theme button.bg-emerald-600,
+html.light-theme button.bg-teal-500,
+html.light-theme button.bg-teal-600 {
+  background-color: #0d9488 !important;
+  color: #ffffff !important;
+  border-color: #0d9488 !important;
+}
+button.bg-emerald-500:hover,
+button.bg-emerald-600:hover,
+html.light-theme button.bg-emerald-500:hover,
+html.light-theme button.bg-emerald-600:hover {
+  background-color: #0f766e !important;
+}
+
+/* 3. Fix Low-Contrast Active Judge Demo Card (Light Mode) */
+html.light-theme .border-emerald-500\/50,
+html.light-theme .border-emerald-500,
+html.light-theme .border-emerald-400 {
+  border-color: #0d9488 !important;
+}
+html.light-theme .bg-emerald-500\/10,
+html.light-theme .bg-emerald-500\/15,
+html.light-theme .bg-emerald-500\/20 {
+  background-color: rgba(13, 148, 136, 0.1) !important;
+}
+html.light-theme .text-emerald-300,
+html.light-theme .text-emerald-400 {
+  color: #0f766e !important;
+}
+
+/* 4. Auth Modal (Matches 6A Deep Navy & Teal) */
+.auth-modal-card,
+html.light-theme .auth-modal-card {
+  background-color: #0b192c !important;
+  border: 1px solid rgba(45, 212, 191, 0.25) !important;
+  color: #f8fafc !important;
+}
+.auth-field-shell,
+html.light-theme .auth-modal-card .auth-field-shell {
+  background: #132842 !important;
+  border: 1.5px solid rgba(45, 212, 191, 0.55) !important;
+  box-shadow: none !important;
+}
+.auth-field-shell:focus-within,
+html.light-theme .auth-modal-card .auth-field-shell:focus-within {
+  border-color: #2dd4bf !important;
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.2) !important;
+}
+
+/* 5. Map Container & Controls Polish (Light & Dark mode) */
+.leaflet-container {
+  border-radius: 14px;
+  font-family: inherit;
+}
+.leaflet-control-zoom a {
+  background: #0b192c !important;
+  color: #f8fafc !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+.leaflet-control-zoom a:hover {
+  background: #0d9488 !important;
+}
+/* Fix Judge Demo Mode active button contrast in Light Mode */
+html.light-theme .text-emerald-200 { color: #065f46 !important; }
+html.light-theme .text-amber-200   { color: #92400e !important; }
+html.light-theme .text-sky-200     { color: #075985 !important; }
+html.light-theme .text-rose-200    { color: #9f1239 !important; }
+
+/* Unify 'Get Directions & EV Route' gradient button to 6A Electric Teal */
+button[class*="from-emerald-500"],
+html.light-theme button[class*="from-emerald-500"] {
+  background: linear-gradient(90deg, #0d9488 0%, #0f766e 100%) !important;
+  color: #ffffff !important;
+}
+button[class*="from-emerald-500"]:hover,
+html.light-theme button[class*="from-emerald-500"]:hover {
+  background: linear-gradient(90deg, #0f766e 0%, #115e59 100%) !important;
+}
