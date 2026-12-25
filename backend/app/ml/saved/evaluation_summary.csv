@@ -1,0 +1,10 @@
+model,metric,value,notes
+energy_model,rf_mae_kwh,0.953,Random 80/20 split
+energy_model,mean_baseline_mae_kwh,18.333,Mean(train)
+energy_model,simple_physics_mae_kwh,10.301,E = distance_km * 0.165 kWh/km
+energy_model,full_physics_mae_kwh,0.575,Full physics formula
+energy_model,regime_split_mae_kwh,1.675,Held-out steep/heavy traffic
+energy_model,noisy_5pct_mae_kwh,0.993,+5% Gaussian noise
+wait_time_model,rf_mae_min,1.504,Random 80/20 split
+wait_time_model,baseline_mae_min,8.141,Mean baseline
+wait_time_model,noisy_5pct_mae_min,1.507,+5% Gaussian noise

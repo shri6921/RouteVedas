@@ -1,0 +1,5 @@
+model,features_removed,mae_kwh,rmse_kwh,r2_rate,delta_mae_kwh
+Full RF Model,None,0.954,1.255,0.944,0.001
+RF w/o Elevation,elevation_per_km,2.976,4.246,0.217,2.023
+RF w/o Traffic,traffic_density,1.896,2.531,0.832,0.943
+RF w/o AC Load,cabin_ac_load,1.492,1.914,0.894,0.539
